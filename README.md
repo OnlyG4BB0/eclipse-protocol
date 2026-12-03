@@ -1,5 +1,7 @@
 # ECLIPSE PROTOCOL
 
+**Gioca subito nel browser:** [https://onlyg4bb0.github.io/eclipse-protocol/](https://onlyg4bb0.github.io/eclipse-protocol/)
+
 Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D**, giocabile sia **in singolo contro Bot intelligenti** sia in **Multiplayer Online P2P** direttamente dal browser (senza server dedicati).
 
 ## Caratteristiche principali
