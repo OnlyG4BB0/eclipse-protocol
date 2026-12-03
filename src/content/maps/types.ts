@@ -11,6 +11,7 @@ export type FloorPattern =
   | 'bio_moss'
   | 'hydro_steel'
   | 'hazard_bay'
+  | 'arcade_check'
   | 'corridor_tech';
 
 export type StepSurface = 'step_metal' | 'step_tile' | 'step_stone' | 'step_water';
@@ -52,6 +53,8 @@ export type PropKind =
   | 'bio_vat'
   | 'sonar_dish'
   | 'window_pano'
+  | 'arcade_cab'
+  | 'stage_lights'
   | 'pillar_25d';
 
 export type PropDef = {
@@ -120,7 +123,7 @@ export type MapDef = {
   mechanicSummary: string;
   cols: number;
   rows: number;
-  backdrop: 'space_eclipse' | 'gothic_storm' | 'deep_abyss';
+  backdrop: 'space_eclipse' | 'gothic_storm' | 'deep_abyss' | 'neon_night';
   wallPalette: {
     voidBg: number;
     wallTop: number;

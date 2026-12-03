@@ -1,10 +1,8 @@
 import Phaser from 'phaser';
-import { TILE_SIZE } from '../../config';
+import { loadPrefs, TILE_SIZE } from '../../config';
 import type { MapDef } from '../../content/maps/types';
 import { castVisionRay, type NavGrid } from '../../game/collision';
 import type { SabotageKind } from '../../types';
-
-const RAY_COUNT = 128;
 
 export class Lighting2D {
   private readonly map: MapDef;
@@ -17,11 +15,17 @@ export class Lighting2D {
   private readonly maskGraphics: Phaser.GameObjects.Graphics;
   private time = 0;
 
+  // Optimization: dirty-check viewer state so standing still performs 0 raycasts!
+  private lastX = -9999;
+  private lastY = -9999;
+  private lastRad = -1;
+  private lastDoorSig = '';
+  private lastRayCount = 0;
+
   constructor(scene: Phaser.Scene, map: MapDef, nav: NavGrid) {
     this.map = map;
     this.nav = nav;
 
-    // 1. Colored 2.5D Room & Prop Point Lights (ADD blend for rich sci-fi atmosphere)
     this.ambientGlows = scene.add.container(0, 0).setDepth(320);
     for (const rm of map.rooms) {
       const cx = (rm.col + rm.w * 0.5) * TILE_SIZE;
@@ -33,7 +37,6 @@ export class Lighting2D {
       this.ambientGlows.add(glow);
     }
 
-    // 2. Raycast Visibility Mask (inverts so darkness covers EVERYTHING outside the raycast polygon!)
     this.maskGraphics = scene.make.graphics({ x: 0, y: 0 });
     this.mask = this.maskGraphics.createGeometryMask();
     this.mask.setInvertAlpha(true);
@@ -55,6 +58,13 @@ export class Lighting2D {
     this.polyGeom = new Phaser.Geom.Polygon();
   }
 
+  private rayCountForQuality(): number {
+    const q = loadPrefs().quality;
+    if (q === 'performance') return 56;
+    if (q === 'balanced') return 84;
+    return 128;
+  }
+
   update(
     viewerX: number,
     viewerY: number,
@@ -67,22 +77,39 @@ export class Lighting2D {
     this.time += dt;
 
     if (isGhost) {
-      this.fogGraphics.setVisible(false);
+      if (this.fogGraphics.visible) this.fogGraphics.setVisible(false);
     } else {
-      this.fogGraphics.setVisible(true);
-      const pts: { x: number; y: number }[] = [];
-      for (let i = 0; i < RAY_COUNT; i++) {
-        const angle = (i / RAY_COUNT) * Math.PI * 2;
-        pts.push(castVisionRay(this.nav, this.map, viewerX, viewerY, angle, visionRadius, closedDoors));
-      }
-      this.polyGeom.setTo(pts);
+      if (!this.fogGraphics.visible) this.fogGraphics.setVisible(true);
+      const rayCount = this.rayCountForQuality();
+      const doorSig = closedDoors.size > 0 ? [...closedDoors].sort().join(',') : '';
 
-      this.maskGraphics.clear();
-      this.maskGraphics.fillStyle(0xffffff, 1);
-      this.maskGraphics.fillPoints(this.polyGeom.points, true);
+      const moved =
+        Math.abs(viewerX - this.lastX) > 1.2 ||
+        Math.abs(viewerY - this.lastY) > 1.2 ||
+        Math.abs(visionRadius - this.lastRad) > 1 ||
+        doorSig !== this.lastDoorSig ||
+        rayCount !== this.lastRayCount;
+
+      if (moved) {
+        this.lastX = viewerX;
+        this.lastY = viewerY;
+        this.lastRad = visionRadius;
+        this.lastDoorSig = doorSig;
+        this.lastRayCount = rayCount;
+
+        const pts: { x: number; y: number }[] = [];
+        for (let i = 0; i < rayCount; i++) {
+          const angle = (i / rayCount) * Math.PI * 2;
+          pts.push(castVisionRay(this.nav, this.map, viewerX, viewerY, angle, visionRadius, closedDoors));
+        }
+        this.polyGeom.setTo(pts);
+
+        this.maskGraphics.clear();
+        this.maskGraphics.fillStyle(0xffffff, 1);
+        this.maskGraphics.fillPoints(this.polyGeom.points, true);
+      }
     }
 
-    // Sabotage lighting states
     if (sabotage === 'meltdown') {
       const pulse = (Math.sin(this.time * 7.5) + 1) * 0.5;
       this.alarmOverlay.setFillStyle(0xff1744, 0.06 + pulse * 0.16);

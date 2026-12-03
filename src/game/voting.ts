@@ -30,6 +30,7 @@ export function startMeeting(
     p.watchingSurveillance = false;
     p.cloakTimer = 0;
     p.mimicTimer = 0;
+    p.overdriveTimer = 0;
   }
 
   state.meeting = {

@@ -5,6 +5,7 @@ import { LobbyScene } from './render/scenes/LobbyScene';
 import { MatchHUDScene } from './render/scenes/MatchHUDScene';
 import { MatchScene } from './render/scenes/MatchScene';
 import { MenuScene } from './render/scenes/MenuScene';
+import { OptionsScene } from './render/scenes/OptionsScene';
 import { UITheme } from './render/ui/Theme';
 import { computeFullHdSize, installViewportAndRotation } from './render/viewport';
 
@@ -29,7 +30,7 @@ const config: Phaser.Types.Core.GameConfig = {
   input: {
     activePointers: 3,
   },
-  scene: [BootScene, MenuScene, ArmoryScene, LobbyScene, MatchScene, MatchHUDScene],
+  scene: [BootScene, MenuScene, ArmoryScene, OptionsScene, LobbyScene, MatchScene, MatchHUDScene],
 };
 
 const game = new Phaser.Game(config);

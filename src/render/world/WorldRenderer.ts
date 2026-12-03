@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { TILE_SIZE } from '../../config';
+import { loadPrefs, TILE_SIZE } from '../../config';
 import type { DoorDef, FloorPattern, MapDef, PropDef } from '../../content/maps/types';
+import { getActiveSeason } from '../../content/season';
 import { buildNavGrid, tileCenter, type NavGrid } from '../../game/collision';
 import { ensureSharedWorldTextures } from '../pixel/SpriteForge';
 import { UITheme } from '../ui/Theme';
@@ -126,6 +127,15 @@ function drawFloorTile(
         ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
         ctx.fillRect(x, y + 2, 10, 3);
       }
+      break;
+    }
+    case 'arcade_check': {
+      const bright = (c + r) % 2 === 0;
+      ctx.fillStyle = bright ? 'rgba(192, 132, 252, 0.14)' : 'rgba(255, 42, 109, 0.08)';
+      ctx.fillRect(x + 1, y + 1, T - 2, T - 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(x, y + T - 1, T, 1);
+      ctx.fillRect(x + T - 1, y, 1, T);
       break;
     }
     case 'corridor_tech': {
@@ -517,6 +527,38 @@ function createPropObject(
       animatedItems.push({ kind: 'spin', obj: sweep, speed: 2.2 });
       break;
     }
+    case 'arcade_cab': {
+      const accent = prop.glowColor ?? 0x00f5d4;
+      g.fillStyle(0x161124, 1);
+      g.fillRoundedRect(0, 0, pw, ph, 5);
+      g.lineStyle(2, accent, 0.9);
+      g.strokeRoundedRect(2, 2, pw - 4, ph - 4, 4);
+      const cabs = Math.max(1, Math.floor(pw / 38));
+      const cw = (pw - 12) / cabs;
+      const leds: Phaser.GameObjects.Rectangle[] = [];
+      for (let i = 0; i < cabs; i++) {
+        const scr = scene.add
+          .rectangle(8 + i * cw + cw * 0.45, ph * 0.42, cw - 10, ph * 0.45, i % 2 === 0 ? accent : 0xff2a6d, 0.85);
+        leds.push(scr);
+        children.push(scr);
+      }
+      animatedItems.push({ kind: 'led_blink', rects: leds, phase: Math.random() * 10 });
+      break;
+    }
+    case 'stage_lights': {
+      g.fillStyle(0x2a0f2e, 1);
+      g.fillRoundedRect(0, 0, pw, ph, 6);
+      g.fillStyle(0x7e22ce, 0.9);
+      g.fillRect(4, 3, pw - 8, 8);
+      const spotColors = [0xff2a6d, 0x00f5d4, 0xffb703, 0xc084fc];
+      for (let i = 0; i < 4; i++) {
+        const sx = (pw / 5) * (i + 1);
+        const cone = scene.add.ellipse(sx, ph + 16, 48, 34, spotColors[i]!, 0.24).setBlendMode(Phaser.BlendModes.ADD);
+        children.push(cone);
+        animatedItems.push({ kind: 'pulse', obj: cone, baseAlpha: 0.24, speed: 2.5 + i * 0.6 });
+      }
+      break;
+    }
     case 'pillar_25d': {
       g.fillStyle(0x334155, 1);
       g.fillRoundedRect(2, 0, pw - 4, ph, 6);
@@ -686,6 +728,21 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
   const emergencyMarker = makeWorldBadge(scene, emPos.x, emPos.y - 14, 0xff2a6d, '★');
   created.push(emergencyMarker);
 
+  // Seasonal decorations around central room & corridors (Halloween pumpkins or Winter frost lanterns!)
+  const season = getActiveSeason();
+  if (season !== 'none') {
+    const decorSpots = map.rooms.slice(0, 6);
+    for (const rm of decorSpots) {
+      const dx = (rm.col + 2.2) * T;
+      const dy = (rm.row + 2.2) * T;
+      const col = season === 'halloween' ? 0xff7b00 : 0x67e8f9;
+      const orb = scene.add.circle(dx, dy, 7, col, 0.88).setStrokeStyle(2, 0x090d18).setDepth(90);
+      const aura = scene.add.circle(dx, dy, 22, col, 0.18).setBlendMode(Phaser.BlendModes.ADD).setDepth(89);
+      created.push(orb, aura);
+      animatedItems.push({ kind: 'pulse', obj: aura, baseAlpha: 0.18, speed: 3.1 });
+    }
+  }
+
   const worldObj: BuiltWorld = {
     nav,
     worldW,
@@ -749,15 +806,42 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
         cam.rotation = Math.sin(clock * 1.4 + idx * 1.7) * 0.28;
       });
 
-      // 3. Ambient map-specific atmosphere particles (shooting stars / arcane spores / deep-sea bubbles + steam!)
+      // 3. Ambient map & seasonal particles throttled cleanly by Graphics Quality preset!
+      const q = loadPrefs().quality;
+      const activeSeason = getActiveSeason();
       this.ambientTimer -= dt;
+      const spawnCadence = q === 'performance' ? 1.15 : q === 'balanced' ? 0.55 : 0.34;
       if (this.ambientTimer <= 0) {
-        this.ambientTimer = 0.36;
+        this.ambientTimer = spawnCadence;
         const cam = sc.cameras.main;
         const vx = cam.worldView.x + Math.random() * cam.worldView.width;
         const vy = cam.worldView.y + Math.random() * cam.worldView.height;
 
-        if (mapDef.backdrop === 'deep_abyss') {
+        if (activeSeason === 'winter') {
+          const snow = sc.add.image(vx, vy - 24, 'fx_pixel').setTint(0xe0f2fe).setAlpha(0.75).setScale(1.1).setDepth(245);
+          sc.tweens.add({
+            targets: snow,
+            y: vy + 48,
+            x: vx + (Math.random() - 0.5) * 32,
+            alpha: 0,
+            duration: 1650,
+            onComplete: () => snow.destroy(),
+          });
+        } else if (activeSeason === 'halloween') {
+          const ember = sc.add
+            .image(vx, vy + 20, 'fx_spark')
+            .setTint(Math.random() > 0.5 ? 0xff7b00 : 0xc084fc)
+            .setAlpha(0.72)
+            .setScale(0.85)
+            .setDepth(245);
+          sc.tweens.add({
+            targets: ember,
+            y: vy - 38,
+            alpha: 0,
+            duration: 1350,
+            onComplete: () => ember.destroy(),
+          });
+        } else if (mapDef.backdrop === 'deep_abyss') {
           const b = sc.add.image(vx, vy + 30, 'fx_bubble').setAlpha(0.55).setScale(0.9 + Math.random() * 0.6).setDepth(245);
           sc.tweens.add({
             targets: b,
@@ -767,10 +851,10 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
             duration: 1800,
             onComplete: () => b.destroy(),
           });
-        } else if (mapDef.backdrop === 'gothic_storm') {
+        } else if (mapDef.backdrop === 'gothic_storm' || mapDef.backdrop === 'neon_night') {
           const mote = sc.add
             .image(vx, vy, 'fx_spark')
-            .setTint(Math.random() > 0.5 ? 0xc084fc : 0x38ef7d)
+            .setTint(mapDef.backdrop === 'neon_night' ? (Math.random() > 0.5 ? 0xff2a6d : 0x00f5d4) : (Math.random() > 0.5 ? 0xc084fc : 0x38ef7d))
             .setAlpha(0.65)
             .setScale(0.75)
             .setDepth(245);
@@ -783,7 +867,6 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
             onComplete: () => mote.destroy(),
           });
         } else {
-          // Helios-IX drifting cosmic dust & shooting star streaks
           const star = sc.add
             .image(vx, vy, 'fx_pixel')
             .setTint(Math.random() > 0.7 ? 0x00f5d4 : 0x93c5fd)

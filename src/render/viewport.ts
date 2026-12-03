@@ -9,6 +9,11 @@ export const FULL_HD_HEIGHT = 1080;
 export const MIN_HD_WIDTH = 1728; // 16:10
 export const MAX_HD_WIDTH = 2280; // ~21:9 ultrawide phones
 
+export function isNativeApp(): boolean {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
 export function isTouchDevice(): boolean {
   return (
     window.matchMedia('(pointer: coarse)').matches ||
@@ -74,6 +79,10 @@ export function positionOverlayInput(
 
 /** Applies automatic CSS landscape rotation whenever a mobile/touch screen is held vertically. */
 function applyOrientationClasses(): boolean {
+  if (isNativeApp()) {
+    document.body.classList.remove('force-landscape');
+    return false;
+  }
   const mobile = isTouchDevice() || Math.min(window.innerWidth, window.innerHeight) <= 920;
   const portrait = isPortraitViewport();
   const shouldRotate = mobile && portrait;
@@ -88,8 +97,8 @@ function applyOrientationClasses(): boolean {
 }
 
 export function installViewportAndRotation(game: Phaser.Game): void {
-  // 1. Setup touch gate on mobile so user gesture unlocks fullscreen, orientation.lock & audio
-  const mobile = isTouchDevice();
+  // 1. Setup touch gate on mobile web (skipped automatically inside native Android APK!)
+  const mobile = isTouchDevice() && !isNativeApp();
   if (mobile) {
     document.body.classList.add('needs-orient-gate');
     const enterBtn = document.getElementById('orient-enter');

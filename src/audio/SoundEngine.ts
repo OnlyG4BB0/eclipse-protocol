@@ -1,6 +1,8 @@
 import { loadPrefs, savePrefs } from '../config';
+import { getActiveSeason } from '../content/season';
 
-export type MusicTrackId = 'menu' | 'helios' | 'erebus' | 'abyss' | 'meeting' | 'sabotage';
+export type MusicTrackId = 'menu' | 'helios' | 'erebus' | 'abyss' | 'security87' | 'meeting' | 'sabotage';
+type ResolvedTrackId = MusicTrackId | 'menu_halloween' | 'menu_winter';
 
 export type SfxId =
   | 'ui_hover'
@@ -30,108 +32,228 @@ export type SfxId =
 type TrackSpec = {
   bpm: number;
   roots: readonly number[];
-  intervals: readonly (readonly number[])[];
-  arpPattern: readonly number[];
+  chords: readonly (readonly number[])[];
+  /** 32-step (4 bars x 8 eighth notes) melody offsets from bar root; null = rest */
+  melody: readonly (number | null)[];
+  bassPattern: readonly number[];
   padWave: OscillatorType;
-  arpWave: OscillatorType;
+  leadWave: OscillatorType;
   filterHz: number;
+  drums: 'soft' | 'driving' | 'clock' | 'none';
   sonar?: boolean;
-  chimes?: boolean;
+  bell?: boolean;
   urgent?: boolean;
 };
 
-const TRACK_SPECS: Record<MusicTrackId, TrackSpec> = {
+const TRACK_SPECS: Record<ResolvedTrackId, TrackSpec> = {
   menu: {
-    bpm: 88,
-    roots: [36, 39, 32, 34], // Cm - Ebmaj - Abmaj - Bb
-    intervals: [
+    bpm: 92,
+    roots: [36, 39, 32, 34], // Cm - Eb - Ab - Bb
+    chords: [
       [0, 7, 12, 15],
       [0, 7, 11, 14],
       [0, 7, 12, 16],
       [0, 7, 12, 14],
     ],
-    arpPattern: [0, 7, 12, 15, 19, 15, 12, 7],
+    melody: [
+      12, null, 15, 14, 12, null, 7, 10,
+      11, null, 14, 15, 19, null, 14, null,
+      16, null, 19, 16, 12, null, 15, 12,
+      14, 12, 10, 7, 10, null, 12, null,
+    ],
+    bassPattern: [0, 0, 12, 0, 7, 0, 10, 0],
     padWave: 'sawtooth',
-    arpWave: 'triangle',
-    filterHz: 950,
+    leadWave: 'triangle',
+    filterHz: 1150,
+    drums: 'soft',
+  },
+  menu_halloween: {
+    bpm: 102,
+    roots: [40, 45, 36, 38], // Em - Am - C - Dm
+    chords: [
+      [0, 3, 7, 10],
+      [0, 3, 7, 10],
+      [0, 4, 7, 11],
+      [0, 3, 7, 8],
+    ],
+    melody: [
+      12, 15, 19, 15, 14, 12, 11, 12,
+      12, 15, 17, 19, 20, 19, 15, null,
+      16, 19, 24, 19, 16, 14, 12, 14,
+      15, 14, 12, 10, 8, 12, 15, null,
+    ],
+    bassPattern: [0, 7, 0, 12, 0, 7, 0, 10],
+    padWave: 'triangle',
+    leadWave: 'sine',
+    filterHz: 1400,
+    drums: 'soft',
+    bell: true,
+  },
+  menu_winter: {
+    bpm: 86,
+    roots: [41, 36, 38, 43], // Fmaj7 - Cmaj7 - Dm7 - Gsus
+    chords: [
+      [0, 4, 7, 11],
+      [0, 4, 7, 11],
+      [0, 3, 7, 10],
+      [0, 5, 7, 12],
+    ],
+    melody: [
+      16, null, 19, 23, 24, null, 19, 16,
+      19, null, 24, 23, 19, null, 16, null,
+      15, 17, 19, 22, 19, 17, 15, 12,
+      17, null, 19, 17, 14, null, 12, null,
+    ],
+    bassPattern: [0, 12, 7, 12, 0, 12, 7, 12],
+    padWave: 'sine',
+    leadWave: 'sine',
+    filterHz: 1650,
+    drums: 'none',
+    bell: true,
   },
   helios: {
-    bpm: 78,
-    roots: [38, 34, 36, 33], // Dm - Bb - C - A7sus
-    intervals: [
+    bpm: 84,
+    roots: [38, 34, 36, 33], // Dm - Bb - C - A
+    chords: [
       [0, 7, 12, 15],
       [0, 7, 12, 16],
       [0, 7, 12, 14],
       [0, 7, 12, 15],
     ],
-    arpPattern: [0, 12, 7, 15, 0, 12, 19, 15],
+    melody: [
+      15, null, 12, null, 19, 17, 15, null,
+      16, null, 19, null, 14, null, 12, null,
+      14, 16, 19, null, 16, 14, 12, null,
+      15, null, 12, 10, 7, null, null, null,
+    ],
+    bassPattern: [0, 0, 0, 12, 7, 0, 10, 0],
     padWave: 'triangle',
-    arpWave: 'sine',
-    filterHz: 720,
+    leadWave: 'sine',
+    filterHz: 880,
+    drums: 'soft',
   },
   erebus: {
-    bpm: 72,
+    bpm: 76,
     roots: [33, 29, 32, 28], // Am - F - G#dim - E
-    intervals: [
-      [0, 7, 12, 15],
-      [0, 7, 12, 16],
-      [0, 6, 12, 15],
-      [0, 7, 12, 16],
+    chords: [
+      [0, 3, 7, 12],
+      [0, 4, 7, 11],
+      [0, 3, 6, 12],
+      [0, 4, 7, 12],
     ],
-    arpPattern: [0, 15, 12, 7, 19, 15, 11, 7],
-    padWave: 'sine',
-    arpWave: 'triangle',
-    filterHz: 680,
-    chimes: true,
+    melody: [
+      12, 15, 19, null, 17, 15, 14, null,
+      16, null, 19, 16, 12, null, 11, null,
+      15, 18, 15, 12, 9, null, 12, null,
+      16, null, 19, 16, 12, 11, 7, null,
+    ],
+    bassPattern: [0, 7, 12, 7, 0, 7, 12, 7],
+    padWave: 'sawtooth',
+    leadWave: 'triangle',
+    filterHz: 760,
+    drums: 'none',
+    bell: true,
   },
   abyss: {
-    bpm: 68,
+    bpm: 70,
     roots: [31, 27, 29, 26], // Gm - Eb - F - D
-    intervals: [
+    chords: [
       [0, 7, 12, 15],
       [0, 7, 12, 16],
       [0, 7, 12, 14],
       [0, 6, 12, 15],
     ],
-    arpPattern: [0, 7, 12, 7, 0, 15, 12, 7],
+    melody: [
+      12, null, null, 15, 19, null, 15, null,
+      16, null, 12, null, null, 19, 16, null,
+      14, null, 17, null, 14, 12, null, null,
+      15, null, 12, null, 6, null, null, null,
+    ],
+    bassPattern: [0, 0, 7, 0, 12, 0, 7, 0],
     padWave: 'sine',
-    arpWave: 'sine',
-    filterHz: 520,
+    leadWave: 'sine',
+    filterHz: 600,
+    drums: 'none',
     sonar: true,
   },
+  security87: {
+    bpm: 96,
+    roots: [37, 35, 33, 32], // C#m - B - A - G#
+    chords: [
+      [0, 3, 7, 10],
+      [0, 4, 7, 11],
+      [0, 4, 7, 11],
+      [0, 3, 7, 11],
+    ],
+    melody: [
+      12, 15, 19, 15, 12, null, 19, 18,
+      16, 19, 23, 19, 16, null, 14, null,
+      16, 19, 24, 19, 16, 14, 12, null,
+      15, 14, 12, 11, 15, null, 19, null,
+    ],
+    bassPattern: [0, 12, 0, 7, 0, 12, 7, 10],
+    padWave: 'triangle',
+    leadWave: 'square',
+    filterHz: 1120,
+    drums: 'soft',
+    bell: true,
+  },
   meeting: {
-    bpm: 84,
+    bpm: 86,
     roots: [36, 35, 32, 31],
-    intervals: [
+    chords: [
       [0, 7, 12, 15],
       [0, 6, 12, 15],
       [0, 7, 12, 16],
       [0, 7, 12, 14],
     ],
-    arpPattern: [0, 0, 12, 0, 7, 0, 12, 0],
+    melody: [
+      12, null, 15, null, 14, null, 12, null,
+      11, null, 14, null, 12, null, null, null,
+      12, null, 16, null, 15, null, 12, null,
+      14, null, 12, null, 10, null, null, null,
+    ],
+    bassPattern: [0, 0, 12, 0, 7, 0, 12, 0],
     padWave: 'triangle',
-    arpWave: 'sine',
-    filterHz: 640,
+    leadWave: 'sine',
+    filterHz: 720,
+    drums: 'clock',
   },
   sabotage: {
-    bpm: 132,
+    bpm: 136,
     roots: [36, 36, 39, 35],
-    intervals: [
+    chords: [
       [0, 6, 12],
       [0, 7, 12],
       [0, 6, 12],
       [0, 6, 12],
     ],
-    arpPattern: [0, 12, 0, 12, 15, 12, 6, 12],
+    melody: [
+      12, 18, 12, 15, 12, 18, 24, 18,
+      12, 18, 12, 15, 19, 18, 15, 12,
+      15, 21, 15, 18, 15, 21, 24, 21,
+      18, 15, 12, 11, 18, 15, 12, 6,
+    ],
+    bassPattern: [0, 12, 0, 12, 6, 12, 0, 12],
     padWave: 'sawtooth',
-    arpWave: 'square',
-    filterHz: 1450,
+    leadWave: 'square',
+    filterHz: 1700,
+    drums: 'driving',
     urgent: true,
   },
 };
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function resolveTrackId(track: MusicTrackId): ResolvedTrackId {
+  if (track === 'menu') {
+    const season = getActiveSeason();
+    if (season === 'halloween') return 'menu_halloween';
+    if (season === 'winter') return 'menu_winter';
+  }
+  return track;
 }
 
 class SoundEngineImpl {
@@ -142,7 +264,7 @@ class SoundEngineImpl {
   private delayNode: DelayNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  private activeTrack: MusicTrackId | null = null;
+  private activeTrack: ResolvedTrackId | null = null;
   private desiredTrack: MusicTrackId | null = null;
   private stepIndex = 0;
   private nextStepTime = 0;
@@ -159,14 +281,14 @@ class SoundEngineImpl {
       this.musicBus = this.ctx.createGain();
       this.sfxBus = this.ctx.createGain();
 
-      // Lush stereo-style space echo feedback loop for synths
+      // Atmospheric ping-pong style space reverb/echo bus
       this.delayNode = this.ctx.createDelay(1.0);
-      this.delayNode.delayTime.value = 0.28;
+      this.delayNode.delayTime.value = 0.27;
       const delayFeedback = this.ctx.createGain();
-      delayFeedback.gain.value = 0.26;
+      delayFeedback.gain.value = 0.3;
       const delayFilter = this.ctx.createBiquadFilter();
       delayFilter.type = 'lowpass';
-      delayFilter.frequency.value = 1600;
+      delayFilter.frequency.value = 1850;
 
       this.delayNode.connect(delayFilter);
       delayFilter.connect(delayFeedback);
@@ -185,8 +307,11 @@ class SoundEngineImpl {
       void this.ctx.resume();
     }
 
-    if (this.desiredTrack && this.activeTrack !== this.desiredTrack) {
-      this.startTrackLoop(this.desiredTrack);
+    if (this.desiredTrack) {
+      const resolved = resolveTrackId(this.desiredTrack);
+      if (this.activeTrack !== resolved) {
+        this.startTrackLoop(resolved);
+      }
     }
   }
 
@@ -203,8 +328,8 @@ class SoundEngineImpl {
   private syncGains(): void {
     if (!this.masterGain || !this.musicBus || !this.sfxBus || !this.ctx) return;
     const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(this.prefs.muted ? 0 : 0.9, now, 0.02);
-    this.musicBus.gain.setTargetAtTime(this.prefs.musicVol * 0.42, now, 0.03);
+    this.masterGain.gain.setTargetAtTime(this.prefs.muted ? 0 : 0.92, now, 0.02);
+    this.musicBus.gain.setTargetAtTime(this.prefs.musicVol * 0.44, now, 0.03);
     this.sfxBus.gain.setTargetAtTime(this.prefs.sfxVol * 0.85, now, 0.02);
   }
 
@@ -225,11 +350,12 @@ class SoundEngineImpl {
     return this.prefs.muted;
   }
 
-  playMusic(track: MusicTrackId): void {
+  playMusic(track: MusicTrackId, forceRestart = false): void {
     this.desiredTrack = track;
     if (!this.ctx || this.ctx.state !== 'running') return;
-    if (this.activeTrack === track) return;
-    this.startTrackLoop(track);
+    const resolved = resolveTrackId(track);
+    if (!forceRestart && this.activeTrack === resolved) return;
+    this.startTrackLoop(resolved);
   }
 
   stopMusic(): void {
@@ -241,13 +367,13 @@ class SoundEngineImpl {
     }
   }
 
-  private startTrackLoop(track: MusicTrackId): void {
+  private startTrackLoop(track: ResolvedTrackId): void {
     if (!this.ctx) return;
     if (this.timerId !== null) clearInterval(this.timerId);
     this.activeTrack = track;
     this.stepIndex = 0;
     this.nextStepTime = this.ctx.currentTime + 0.05;
-    this.timerId = setInterval(() => this.scheduleSteps(), 60);
+    this.timerId = setInterval(() => this.scheduleSteps(), 55);
   }
 
   private scheduleSteps(): void {
@@ -265,42 +391,72 @@ class SoundEngineImpl {
   private triggerMusicStep(spec: TrackSpec, step: number, t: number, dur: number): void {
     if (!this.ctx || !this.musicBus) return;
     const bar = Math.floor(step / 8) % 4;
-    const stepInBar = step % 8;
+    const sBar = step % 8;
     const root = spec.roots[bar]!;
-    const chord = spec.intervals[bar]!;
+    const chord = spec.chords[bar]!;
 
-    // 1. Warm filtered pad on bar start
-    if (stepInBar === 0) {
+    // 1. Lush Detuned Stereo Synth Pad on bar start
+    if (sBar === 0) {
       for (const iv of chord) {
-        this.synthNote(midiToFreq(root + 12 + iv), t, dur * 7.6, spec.padWave, 0.08, spec.filterHz, true);
+        const baseFreq = midiToFreq(root + 12 + iv);
+        this.synthNote(baseFreq * 0.996, t, dur * 7.8, spec.padWave, 0.048, spec.filterHz, true);
+        this.synthNote(baseFreq * 1.004, t, dur * 7.8, spec.padWave, 0.048, spec.filterHz, false);
       }
-      // Sub bass anchor
-      this.synthNote(midiToFreq(root), t, dur * 7.2, 'sine', 0.18, 220, false);
     }
 
-    // 2. Arpeggiator / Pulse
-    const arpInterval = spec.arpPattern[stepInBar]!;
-    if (spec.urgent || stepInBar % 2 === 0 || this.activeTrack === 'menu') {
-      const vel = spec.urgent ? 0.1 : 0.065;
-      this.synthNote(midiToFreq(root + 24 + arpInterval), t, dur * 0.82, spec.arpWave, vel, spec.filterHz * 1.8, true);
+    // 2. Rhythmic Synth Bassline
+    const bassIv = spec.bassPattern[sBar]!;
+    if (sBar % 2 === 0 || spec.urgent) {
+      this.synthNote(midiToFreq(root + bassIv), t, dur * 0.9, 'triangle', 0.15, 340, false);
     }
 
-    // 3. Map signature accents
-    if (spec.sonar && step === 4) {
-      // Deep-sea submarine sonar ping
-      this.synthNote(midiToFreq(root + 48), t, 1.1, 'sine', 0.11, 2600, true);
+    // 3. Expressive Composed Lead Melody (+ optional crystalline Music-Box Bell overtone!)
+    const melIv = spec.melody[step];
+    if (melIv !== null && melIv !== undefined) {
+      const f = midiToFreq(root + 24 + melIv);
+      const peak = spec.urgent ? 0.08 : 0.095;
+      this.synthNote(f, t, dur * (spec.bell ? 1.45 : 1.1), spec.leadWave, peak, spec.filterHz * 2.1, true);
+      if (spec.bell) {
+        this.synthNote(f * 2, t, dur * 0.65, 'sine', 0.045, 4200, true);
+      }
     }
-    if (spec.chimes && (step === 6 || step === 22)) {
-      this.synthNote(midiToFreq(root + 43), t, 0.9, 'triangle', 0.07, 2400, true);
+
+    // 4. Synthesized Percussion Groove
+    if (spec.drums === 'soft') {
+      if (sBar === 0 || sBar === 5) this.drumKick(t, 0.22);
+      if (sBar === 4) this.noiseBurst(t, 0.075, 1900, 0.06, this.musicBus);
+      if (sBar % 2 === 1) this.noiseBurst(t, 0.022, 6800, 0.028, this.musicBus);
+    } else if (spec.drums === 'driving') {
+      if (sBar % 2 === 0) this.drumKick(t, 0.3);
+      if (sBar === 2 || sBar === 6) this.noiseBurst(t, 0.1, 1650, 0.12, this.musicBus);
+      this.noiseBurst(t, 0.02, 7200, 0.04, this.musicBus);
+    } else if (spec.drums === 'clock') {
+      if (sBar % 2 === 0) this.noiseBurst(t, 0.018, 3100, 0.042, this.musicBus);
+      if (sBar === 0) this.drumKick(t, 0.14);
     }
-    if (spec.urgent && stepInBar === 4) {
-      // Sabotage klaxon undertone
-      this.pitchSweep(580, 420, t, dur * 1.8, 'sawtooth', 0.06, this.musicBus);
+
+    // 5. Signature Atmospheric Accents (Submarine Sonar / Sabotage Klaxon)
+    if (spec.sonar && (step === 4 || step === 20)) {
+      this.synthNote(midiToFreq(root + 48), t, 1.35, 'sine', 0.12, 2800, true);
     }
-    if (this.activeTrack === 'meeting' && stepInBar % 2 === 0) {
-      // Subtle clockwork tick
-      this.noiseBurst(t, 0.018, 2800, 0.03, this.musicBus);
+    if (spec.urgent && sBar === 4) {
+      this.pitchSweep(600, 410, t, dur * 1.9, 'sawtooth', 0.065, this.musicBus);
     }
+  }
+
+  private drumKick(start: number, peak: number): void {
+    if (!this.ctx || !this.musicBus) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(132, start);
+    osc.frequency.exponentialRampToValueAtTime(38, start + 0.14);
+    gain.gain.setValueAtTime(peak, start);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+    osc.connect(gain);
+    gain.connect(this.musicBus);
+    osc.start(start);
+    osc.stop(start + 0.18);
   }
 
   private synthNote(
@@ -322,9 +478,10 @@ class SoundEngineImpl {
 
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(cutoff, start);
+    filter.Q.value = 1.2;
 
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.06, dur * 0.25));
+    gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.045, dur * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
     osc.connect(filter);
@@ -420,7 +577,6 @@ class SoundEngineImpl {
         this.pitchSweep(140, 290, t + 0.06, 0.12, 'triangle', 0.14, out);
         break;
       case 'kill':
-        // Sub drop + alien shriek + visor glass shatter
         this.pitchSweep(160, 32, t, 0.45, 'sawtooth', 0.42, out);
         this.pitchSweep(1450, 280, t + 0.02, 0.32, 'sawtooth', 0.28, out);
         this.noiseBurst(t, 0.22, 3200, 0.34, out);

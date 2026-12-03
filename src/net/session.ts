@@ -2,6 +2,7 @@ import Peer, { type DataConnection } from 'peerjs';
 import {
   DEFAULT_SETTINGS,
   loadPrefs,
+  PEER_ICE_SERVERS,
   PEER_ROOM_PREFIX,
   PROTOCOL_VERSION,
   SIM_DT,
@@ -28,6 +29,7 @@ import type { LobbySlot, MatchState, PlayerInputCmd, PublicSnapshot } from '../g
 import { castVote } from '../game/voting';
 import type { EmoteId, MatchSettings, SabotageKind, SuitLook } from '../types';
 import { isValidClientMsg, type ClientToHostMsg, type HostToClientMsg } from './protocol';
+import { ProximityVoice } from './voice';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -56,6 +58,7 @@ class GameSessionManager {
   private peer: Peer | null = null;
   private hostConn: DataConnection | null = null;
   private clientConns = new Map<string, DataConnection>();
+  private peerIdByPlayerId = new Map<string, string>();
   private clientLastEventId = new Map<string, number>();
 
   private match: MatchState | null = null;
@@ -91,6 +94,12 @@ class GameSessionManager {
     return this.mode === 'solo' || this.mode === 'host';
   }
 
+  updateVoiceSpatial(): void {
+    if (this.latestSnapshot) {
+      ProximityVoice.updateSpatial(this.latestSnapshot, this.peerIdByPlayerId);
+    }
+  }
+
   getShareableUrl(): string {
     const url = new URL(window.location.href);
     url.searchParams.set('room', this.roomCode);
@@ -110,6 +119,7 @@ class GameSessionManager {
       }
     }
     this.clientConns.clear();
+    this.peerIdByPlayerId.clear();
     this.clientLastEventId.clear();
     if (this.hostConn) {
       try {
@@ -163,12 +173,13 @@ class GameSessionManager {
     const peerId = `${PEER_ROOM_PREFIX}${code}`;
 
     return new Promise<string>((resolve, reject) => {
-      const peer = new Peer(peerId);
+      const peer = new Peer(peerId, { config: { iceServers: PEER_ICE_SERVERS } });
       let settled = false;
 
       peer.on('open', () => {
         settled = true;
         this.peer = peer;
+        ProximityVoice.attachPeer(peer);
         this.mode = 'host';
         this.myId = 'p_host';
         this.roomCode = code;
@@ -210,7 +221,7 @@ class GameSessionManager {
 
     const prefs = loadPrefs();
     return new Promise<void>((resolve, reject) => {
-      const peer = new Peer();
+      const peer = new Peer({ config: { iceServers: PEER_ICE_SERVERS } });
       let settled = false;
 
       const timeout = setTimeout(() => {
@@ -223,8 +234,14 @@ class GameSessionManager {
 
       peer.on('open', () => {
         this.peer = peer;
-        const conn = peer.connect(`${PEER_ROOM_PREFIX}${code}`, { reliable: true });
+        ProximityVoice.attachPeer(peer);
+        const hostPeerId = `${PEER_ROOM_PREFIX}${code}`;
+        const conn = peer.connect(hostPeerId, { reliable: true });
         this.hostConn = conn;
+        this.peerIdByPlayerId.set('p_host', hostPeerId);
+        if (ProximityVoice.isEnabled()) {
+          ProximityVoice.callPeer(peer, hostPeerId);
+        }
 
         conn.on('open', () => {
           this.mode = 'client';
@@ -324,6 +341,10 @@ class GameSessionManager {
         return;
       }
       this.clientConns.set(clientId, conn);
+      this.peerIdByPlayerId.set(clientId, conn.peer);
+      if (this.peer && ProximityVoice.isEnabled()) {
+        ProximityVoice.callPeer(this.peer, conn.peer);
+      }
       this.clientLastEventId.set(clientId, 0);
       this.slots = this.slots.filter((s) => !s.isBot);
       this.slots.push({

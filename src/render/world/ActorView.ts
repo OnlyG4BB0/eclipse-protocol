@@ -116,7 +116,7 @@ export class ActorView {
   }
 
   private hashLook(l: SuitLook): string {
-    return `${l.suit}|${l.visor}|${l.helmet}`;
+    return `${l.suit}|${l.pattern}|${l.visor}|${l.helmet}|${l.neck}|${l.hand}|${l.back}`;
   }
 
   private playAnim(suffix: string): void {

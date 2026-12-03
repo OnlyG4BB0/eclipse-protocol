@@ -89,6 +89,16 @@ export const ROLES: Record<RoleId, RoleDef> = {
     abilityLabel: 'MUTAZIONE',
     color: '#f43f5e',
   },
+  slaughter: {
+    id: 'slaughter',
+    name: 'L’Entità dietro il Massacro',
+    team: 'eclipse',
+    tagline: 'Attiva SPRING-OVERDRIVE: corazza dorata, Ascia Plasma e +32% velocità!',
+    description:
+      'Ruolo Collab speciale: premi [X] per scatenare per 18 secondi la forma Spring-Mech con Ascia al Plasma e scatto potenziato (ricarica 30s).',
+    abilityLabel: 'SPRING-OVERDRIVE',
+    color: '#c084fc',
+  },
   anomaly: {
     id: 'anomaly',
     name: 'Anomalia Paradosso',
@@ -101,7 +111,17 @@ export const ROLES: Record<RoleId, RoleDef> = {
 };
 
 export const CREW_SPECIAL_POOL: readonly RoleId[] = ['medic', 'engineer', 'tracker', 'guardian'];
-export const ECLIPSE_SPECIAL_POOL: readonly RoleId[] = ['wraith', 'mimic'];
+export const ECLIPSE_SPECIAL_POOL: readonly RoleId[] = ['wraith', 'mimic', 'slaughter'];
+export const TOGGLEABLE_ROLES: readonly RoleId[] = [
+  'medic',
+  'engineer',
+  'tracker',
+  'guardian',
+  'wraith',
+  'mimic',
+  'slaughter',
+  'anomaly',
+];
 
 export function isEclipseTeam(role: RoleId): boolean {
   return ROLES[role].team === 'eclipse';

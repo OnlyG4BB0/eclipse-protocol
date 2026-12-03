@@ -24,23 +24,26 @@ export function createMatchState(slots: readonly LobbySlot[], settings: MatchSet
   const maxEclipse = Math.max(1, Math.min(3, Math.floor((count - 1) / 2)));
   const eclipseCount = Math.max(1, Math.min(settings.eclipseCount, maxEclipse));
 
-  // Build role pool
+  const enabled = settings.enabledRoles ?? {};
+  const isRoleOn = (r: RoleId): boolean => enabled[r] !== false;
+
+  // Build role pool respecting host per-role toggles!
   const roles: RoleId[] = [];
-  const eclipseSpecials = settings.specialRoles ? shuffle(ECLIPSE_SPECIAL_POOL) : [];
+  const eclipseSpecials = settings.specialRoles ? shuffle(ECLIPSE_SPECIAL_POOL.filter(isRoleOn)) : [];
   for (let i = 0; i < eclipseCount; i++) {
-    if (settings.specialRoles && i < eclipseSpecials.length && Math.random() < 0.85) {
+    if (settings.specialRoles && i < eclipseSpecials.length && Math.random() < 0.9) {
       roles.push(eclipseSpecials[i]!);
     } else {
       roles.push('assimilator');
     }
   }
 
-  // Optional Anomaly neutral role on larger lobbies (7+ players)
-  if (settings.specialRoles && count >= 7 && Math.random() < 0.55) {
+  // Optional Anomaly neutral role on larger lobbies (6+ players)
+  if (settings.specialRoles && isRoleOn('anomaly') && count >= 6 && Math.random() < 0.55) {
     roles.push('anomaly');
   }
 
-  const crewSpecials = settings.specialRoles ? shuffle(CREW_SPECIAL_POOL) : [];
+  const crewSpecials = settings.specialRoles ? shuffle(CREW_SPECIAL_POOL.filter(isRoleOn)) : [];
   let csIdx = 0;
   while (roles.length < count) {
     if (settings.specialRoles && csIdx < crewSpecials.length && csIdx < 3) {
@@ -90,6 +93,7 @@ export function createMatchState(slots: readonly LobbySlot[], settings: MatchSet
       mimicTargetLook: null,
       mimicTargetName: null,
       mimicTimer: 0,
+      overdriveTimer: 0,
       trackerTimer: 0,
       shielded: false,
       watchingSurveillance: false,

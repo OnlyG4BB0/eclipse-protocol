@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
-import { APP_CREATOR, APP_SUBTITLE, APP_TITLE, APP_VERSION, loadPrefs, savePrefs } from '../../config';
-import { randomLook, SUIT_COLORS } from '../../content/cosmetics';
+import { APP_SUBTITLE, APP_TITLE, APP_VERSION, loadPrefs, savePrefs } from '../../config';
+import { creditsBlurb, latestPatchNotes } from '../../content/appMeta';
+import { COLLAB_PRESETS, randomLook, SUIT_COLORS } from '../../content/cosmetics';
+import { getActiveSeason, seasonLabel } from '../../content/season';
 import { GameSession } from '../../net/session';
 import { ensureOperativeTextures } from '../pixel/SpriteForge';
 import { createSciFiButton, drawSciFiPanel, UITheme } from '../ui/Theme';
-import { positionOverlayInput } from '../viewport';
+import { isNativeApp, isTouchDevice, positionOverlayInput } from '../viewport';
 
 export class MenuScene extends Phaser.Scene {
   private modalContainer: Phaser.GameObjects.Container | null = null;
@@ -32,6 +34,12 @@ export class MenuScene extends Phaser.Scene {
 
     this.buildSceneLayout(data?.joinError);
 
+    // Show Patch Notes popup automatically once per version!
+    const prefs = loadPrefs();
+    if (!data?.joinError && prefs.seenVersion !== APP_VERSION) {
+      this.openLatestPatchModal();
+    }
+
     this.scale.on('resize', this.onResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', this.onResize, this);
@@ -56,13 +64,15 @@ export class MenuScene extends Phaser.Scene {
 
   private buildSceneLayout(initialError?: string): void {
     const { width: w, height: h } = this.scale;
+    const season = getActiveSeason();
 
-    // 1. Deep Cosmic Starfield + Animated Multi-Ring Solar Eclipse (Full HD 1080p)
+    // 1. Deep Starfield + Seasonal Atmospheric Solar Eclipse
     const stars = this.add.graphics();
-    for (let i = 0; i < 200; i++) {
+    const starAccent = season === 'halloween' ? 0xff7b00 : season === 'winter' ? 0x67e8f9 : 0xff2a6d;
+    for (let i = 0; i < 190; i++) {
       const sx = (i * 211 + 37) % w;
       const sy = (i * 131 + 19) % h;
-      const col = i % 7 === 0 ? 0xff2a6d : i % 3 === 0 ? 0x38bdf8 : 0xe2e8f0;
+      const col = i % 6 === 0 ? starAccent : i % 3 === 0 ? 0x38bdf8 : 0xe2e8f0;
       stars.fillStyle(col, 0.28 + (i % 5) * 0.14);
       const sz = i % 5 === 0 ? 3 : 2;
       stars.fillRect(sx, sy, sz, sz);
@@ -70,21 +80,24 @@ export class MenuScene extends Phaser.Scene {
 
     const eclipseX = w * 0.69;
     const eclipseY = h * 0.44;
-    const outerGlow = this.add.circle(eclipseX, eclipseY, 355, 0x7b2cbf, 0.15);
-    const corona = this.add.circle(eclipseX, eclipseY, 255, 0xff2a6d, 0.28);
+    const outerCol = season === 'halloween' ? 0xff7b00 : season === 'winter' ? 0x38bdf8 : 0x7b2cbf;
+    const coronaCol = season === 'halloween' ? 0xc026d3 : season === 'winter' ? 0x67e8f9 : 0xff2a6d;
+
+    const outerGlow = this.add.circle(eclipseX, eclipseY, 355, outerCol, 0.16);
+    const corona = this.add.circle(eclipseX, eclipseY, 255, coronaCol, 0.28);
 
     const orbitRing = this.add.graphics({ x: eclipseX, y: eclipseY });
     orbitRing.lineStyle(3, 0x00f5d4, 0.45);
     orbitRing.beginPath();
     orbitRing.arc(0, 0, 290, 0, Math.PI * 1.15);
     orbitRing.strokePath();
-    orbitRing.lineStyle(3, 0xff2a6d, 0.65);
+    orbitRing.lineStyle(3, coronaCol, 0.68);
     orbitRing.beginPath();
     orbitRing.arc(0, 0, 232, Math.PI * 0.6, Math.PI * 1.9);
     orbitRing.strokePath();
     this.tweens.add({ targets: orbitRing, rotation: Math.PI * 2, duration: 16000, repeat: -1 });
 
-    this.add.circle(eclipseX, eclipseY, 195, 0x05070f, 1).setStrokeStyle(4, 0xff4d7d, 0.92);
+    this.add.circle(eclipseX, eclipseY, 195, 0x05070f, 1).setStrokeStyle(4, coronaCol, 0.92);
 
     this.tweens.add({
       targets: [corona, outerGlow],
@@ -96,8 +109,15 @@ export class MenuScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
-    // Lurking animated Cosmic Parasite inside the Eclipse!
-    const lurkKey = ensureOperativeTextures(this, { suit: SUIT_COLORS[1]!.id, visor: 'crimson', helmet: 'none' });
+    const lurkKey = ensureOperativeTextures(this, {
+      suit: SUIT_COLORS[1]!.id,
+      pattern: 'none',
+      visor: 'crimson',
+      helmet: 'none',
+      neck: 'none',
+      hand: 'none',
+      back: 'eva',
+    });
     const lurker = this.add
       .sprite(eclipseX, eclipseY + 18, `${lurkKey}_parasite_0`)
       .setScale(4.0)
@@ -105,7 +125,7 @@ export class MenuScene extends Phaser.Scene {
       .setAlpha(0.78);
     lurker.play(`${lurkKey}_parasite`);
 
-    // 2. Patrolling Full HD 2.5D Pixel Art Squad on Bottom Deck
+    // 2. Patrolling Parade featuring Player + Collab Cosplay Squad!
     const deckY = h - 108;
     const deck = this.add.graphics();
     deck.fillStyle(0x0b1224, 0.96);
@@ -114,28 +134,35 @@ export class MenuScene extends Phaser.Scene {
     deck.lineBetween(0, deckY, w, deckY);
 
     const used = new Set<string>();
-    for (let i = 0; i < 6; i++) {
-      const lk = i === 0 ? loadPrefs().look : randomLook(used);
+    const paradeLooks = [
+      loadPrefs().look,
+      COLLAB_PRESETS[0]!.look,
+      COLLAB_PRESETS[2]!.look,
+      COLLAB_PRESETS[3]!.look,
+      randomLook(used),
+      COLLAB_PRESETS[5]!.look,
+    ];
+    paradeLooks.forEach((lk, i) => {
       const key = ensureOperativeTextures(this, lk);
       const sp = this.add
         .sprite((w / 6) * i + 90, deckY + 22, `${key}_walk_0`)
         .setScale(2.7)
         .setOrigin(0.5, 0.88);
       sp.play(i === 5 ? `${key}_parasite` : i === 2 ? `${key}_dance` : `${key}_walk`);
-      this.walkers.push({ sp, speed: i === 2 ? 0 : 62 + i * 14 });
-    }
+      this.walkers.push({ sp, speed: i === 2 ? 0 : 62 + i * 12 });
+    });
 
-    // 3. Player Status Card below Eclipse
+    // 3. Player Status Card + Seasonal Chip
     const prefs = loadPrefs();
     const myPreviewKey = ensureOperativeTextures(this, prefs.look);
-    const cardW = 390;
-    const cardH = 110;
+    const cardW = 410;
+    const cardH = 112;
     const cardX = eclipseX - cardW / 2;
     const cardY = eclipseY + 225;
     const badgePanel = this.add.graphics();
     drawSciFiPanel(badgePanel, cardX, cardY, cardW, cardH, UITheme.borderCyan, 0.92);
     const badgeSp = this.add
-      .sprite(cardX + 62, cardY + 86, `${myPreviewKey}_idle_0`)
+      .sprite(cardX + 62, cardY + 88, `${myPreviewKey}_idle_0`)
       .setScale(1.85)
       .setOrigin(0.5, 0.88);
     badgeSp.play(`${myPreviewKey}_wave`);
@@ -146,18 +173,22 @@ export class MenuScene extends Phaser.Scene {
       color: UITheme.cyan,
       resolution: 2,
     });
-    this.add.text(cardX + 120, cardY + 60, 'TUTA PRESSURIZZATA // PRONTO', {
-      fontFamily: UITheme.fontMono,
-      fontSize: '15px',
-      color: UITheme.textMuted,
-      resolution: 2,
-    });
+    this.add.text(
+      cardX + 120,
+      cardY + 60,
+      season !== 'none' ? `EVENTO: ${seasonLabel(season)}` : 'TUTA EVA // PRONTO',
+      {
+        fontFamily: UITheme.fontMono,
+        fontSize: '15px',
+        color: season !== 'none' ? UITheme.amber : UITheme.textMuted,
+        resolution: 2,
+      },
+    );
 
-    // 4. Left Hero Branding & Staggered Full HD Menu Buttons
+    // 4. Left Hero Branding & Menu Buttons
     const leftX = Math.max(360, w * 0.25);
-
     this.add
-      .text(leftX, 118, APP_SUBTITLE, {
+      .text(leftX, 108, APP_SUBTITLE, {
         fontFamily: UITheme.fontMono,
         fontSize: '18px',
         fontStyle: '700',
@@ -168,7 +199,7 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const heroTitle = this.add
-      .text(leftX, 188, APP_TITLE, {
+      .text(leftX, 178, APP_TITLE, {
         fontFamily: UITheme.fontDisplay,
         fontSize: '64px',
         fontStyle: '900',
@@ -178,20 +209,20 @@ export class MenuScene extends Phaser.Scene {
         resolution: 2,
       })
       .setOrigin(0.5);
-    this.tweens.add({ targets: heroTitle, y: 182, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: heroTitle, y: 172, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     const btnW = 560;
-    const startY = 330;
-    const gap = 104;
+    const startY = 308;
+    const gap = 98;
 
     const buttons = [
       createSciFiButton(this, {
         x: leftX,
         y: startY,
         w: btnW,
-        h: 84,
+        h: 82,
         label: 'GIOCA CON I BOT',
-        sublabel: 'Partita immediata offline contro IA tattica',
+        sublabel: 'Partita immediata offline su 4 mappe 2.5D',
         accent: UITheme.borderCyan,
         fontSize: 24,
         onHover: () => SoundEngine.playSfx('ui_hover'),
@@ -205,9 +236,9 @@ export class MenuScene extends Phaser.Scene {
         x: leftX,
         y: startY + gap,
         w: btnW,
-        h: 84,
+        h: 82,
         label: 'CREA STANZA ONLINE',
-        sublabel: 'Genera codice P2P e link per invitare amici',
+        sublabel: 'Codice P2P cross-play Web + App Android',
         accent: UITheme.borderViolet,
         fontSize: 24,
         onHover: () => SoundEngine.playSfx('ui_hover'),
@@ -226,7 +257,7 @@ export class MenuScene extends Phaser.Scene {
         x: leftX,
         y: startY + gap * 2,
         w: btnW,
-        h: 84,
+        h: 82,
         label: 'ENTRA CON CODICE',
         sublabel: 'Collegati alla lobby P2P di un amico',
         accent: UITheme.borderAmber,
@@ -241,10 +272,10 @@ export class MenuScene extends Phaser.Scene {
         x: leftX - btnW * 0.258,
         y: startY + gap * 3,
         w: btnW * 0.48,
-        h: 76,
-        label: 'ARMERIA TUTA',
+        h: 74,
+        label: 'ARMERIA & COLLAB',
         accent: UITheme.borderCyan,
-        fontSize: 20,
+        fontSize: 19,
         onHover: () => SoundEngine.playSfx('ui_hover'),
         onClick: () => {
           SoundEngine.playSfx('ui_click');
@@ -255,34 +286,60 @@ export class MenuScene extends Phaser.Scene {
         x: leftX + btnW * 0.258,
         y: startY + gap * 3,
         w: btnW * 0.48,
-        h: 76,
-        label: 'GUIDA & AUDIO',
+        h: 74,
+        label: 'OPZIONI & CREDITI',
         accent: UITheme.borderCrimson,
-        fontSize: 20,
+        fontSize: 19,
         onHover: () => SoundEngine.playSfx('ui_hover'),
         onClick: () => {
           SoundEngine.playSfx('ui_click');
-          this.openGuideModal();
+          this.scene.start('OptionsScene', { returnTo: 'MenuScene' });
         },
       }),
     ];
 
-    // Crisp staggered entrance slide-in
+    // Direct Android APK download button when visiting from mobile/web (hidden inside native APK!)
+    if (!isNativeApp()) {
+      const apkBtn = createSciFiButton(this, {
+        x: leftX,
+        y: startY + gap * 4 - 4,
+        w: btnW,
+        h: 72,
+        label: isTouchDevice() ? '⬇ SCARICA APP ANDROID (.APK)' : '⬇ SCARICA APK PER TELEFONO',
+        sublabel: 'Versione Android nativa ottimizzata con cross-play P2P',
+        accent: 0x38ef7d,
+        fill: 0x0a2620,
+        fontSize: 20,
+        onHover: () => SoundEngine.playSfx('ui_hover'),
+        onClick: () => {
+          SoundEngine.playSfx('task_done');
+          const a = document.createElement('a');
+          a.href = './downloads/eclipse-protocol.apk';
+          a.download = 'eclipse-protocol.apk';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          this.statusTxt?.setColor('#38ef7d').setText('Download di eclipse-protocol.apk avviato!');
+        },
+      });
+      buttons.push(apkBtn);
+    }
+
     buttons.forEach((b, i) => {
       const targetX = b.x;
-      b.setX(targetX - 50).setAlpha(0);
+      b.setX(targetX - 45).setAlpha(0);
       this.tweens.add({
         targets: b,
         x: targetX,
         alpha: 1,
-        delay: i * 55,
-        duration: 280,
+        delay: i * 48,
+        duration: 260,
         ease: 'Cubic.easeOut',
       });
     });
 
     this.statusTxt = this.add
-      .text(leftX, startY + gap * 3 + 72, initialError ?? '', {
+      .text(leftX, startY + gap * 4 + 54, initialError ?? '', {
         fontFamily: UITheme.fontMono,
         fontSize: '18px',
         color: UITheme.crimson,
@@ -290,24 +347,23 @@ export class MenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    // Top-right Fullscreen + Audio Mute chips
-    createSciFiButton(this, {
-      x: w - 295,
-      y: 54,
-      w: 185,
-      h: 54,
-      label: 'FULLSCREEN',
-      accent: UITheme.borderViolet,
-      fontSize: 16,
-      onClick: () => {
-        SoundEngine.playSfx('ui_click');
-        if (document.fullscreenElement) {
-          void document.exitFullscreen?.();
-        } else {
-          void document.documentElement.requestFullscreen?.();
-        }
-      },
-    });
+    // Top-right Utility Chips
+    if (!isNativeApp()) {
+      createSciFiButton(this, {
+        x: w - 295,
+        y: 54,
+        w: 185,
+        h: 54,
+        label: 'FULLSCREEN',
+        accent: UITheme.borderViolet,
+        fontSize: 16,
+        onClick: () => {
+          SoundEngine.playSfx('ui_click');
+          if (document.fullscreenElement) void document.exitFullscreen?.();
+          else void document.documentElement.requestFullscreen?.();
+        },
+      });
+    }
 
     createSciFiButton(this, {
       x: w - 102,
@@ -324,13 +380,71 @@ export class MenuScene extends Phaser.Scene {
     });
 
     this.add
-      .text(w - 28, h - 18, `v${APP_VERSION} // FULL HD 2.5D // Creato da ${APP_CREATOR}`, {
+      .text(w - 28, h - 18, `v${APP_VERSION}  //  ${creditsBlurb()}`, {
         fontFamily: UITheme.fontMono,
         fontSize: '16px',
-        color: '#8ca0bf',
+        color: '#9fb4d1',
         resolution: 2,
       })
       .setOrigin(1, 1);
+  }
+
+  private openLatestPatchModal(): void {
+    this.clearModal();
+    const { width: w, height: h } = this.scale;
+    const note = latestPatchNotes();
+
+    const root = this.add.container(0, 0).setDepth(1200);
+    this.modalContainer = root;
+
+    const bg = this.add.rectangle(w / 2, h / 2, w, h, 0x02040a, 0.84).setInteractive();
+    const mw = 1080;
+    const mh = 680;
+    const mx = w / 2 - mw / 2;
+    const my = h / 2 - mh / 2;
+
+    const panel = this.add.graphics();
+    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.98);
+    const block = this.add.rectangle(w / 2, h / 2, mw, mh, 0, 0).setInteractive();
+
+    const title = this.add.text(mx + 38, my + 32, note.title.toUpperCase(), {
+      fontFamily: UITheme.fontDisplay,
+      fontSize: '27px',
+      fontStyle: '900',
+      color: UITheme.cyan,
+      resolution: 2,
+    });
+
+    const bullets = this.add.text(mx + 38, my + 96, note.bullets.map((b) => `▸  ${b}`).join('\n\n'), {
+      fontFamily: UITheme.fontBody,
+      fontSize: '24px',
+      fontStyle: '600',
+      color: '#eef6ff',
+      wordWrap: { width: mw - 76 },
+      resolution: 2,
+    });
+
+    const dismiss = (): void => {
+      const p = loadPrefs();
+      p.seenVersion = APP_VERSION;
+      savePrefs(p);
+      SoundEngine.playSfx('ui_click');
+      this.clearModal();
+    };
+
+    bg.on('pointerdown', dismiss);
+    const okBtn = createSciFiButton(this, {
+      x: w / 2,
+      y: my + mh - 64,
+      w: 280,
+      h: 68,
+      label: 'HO CAPITO ✓',
+      accent: 0x38ef7d,
+      fontSize: 22,
+      onClick: dismiss,
+    });
+
+    root.add([bg, block, panel, title, bullets, okBtn]);
   }
 
   private openJoinCodeModal(): void {
@@ -425,119 +539,6 @@ export class MenuScene extends Phaser.Scene {
     root.add([bg, block, panel, title, errLbl, joinBtn, cancelBtn]);
   }
 
-  private openGuideModal(): void {
-    this.clearModal();
-    const { width: w, height: h } = this.scale;
-    const root = this.add.container(0, 0).setDepth(1000);
-    this.modalContainer = root;
-
-    const bg = this.add.rectangle(w / 2, h / 2, w, h, 0x02040a, 0.84).setInteractive();
-    bg.on('pointerdown', () => this.clearModal());
-
-    const mw = 1040;
-    const mh = 680;
-    const mx = w / 2 - mw / 2;
-    const my = h / 2 - mh / 2;
-
-    const panel = this.add.graphics();
-    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.98);
-    const block = this.add.rectangle(w / 2, h / 2, mw, mh, 0, 0).setInteractive();
-
-    const title = this.add.text(mx + 38, my + 32, 'MANUALE OPERATIVO & AUDIO', {
-      fontFamily: UITheme.fontDisplay,
-      fontSize: '30px',
-      fontStyle: '900',
-      color: UITheme.cyan,
-      resolution: 2,
-    });
-
-    const guideText = [
-      '• MOVIMENTO: WASD / Frecce (o Joystick virtuale ergonomico su mobile)',
-      '• AZIONI: [E / Spazio] Usa Task / Sorveglianza / Ripara   |   [R] Segnala Corpo / Emergenza',
-      '• OSPITI ECLISSI: [Q] Assimila   |   [F / C] Condotto & Uscite   |   [V] Sabota & Sigilla Porte',
-      '• RUOLI SPECIALI: [X] Abilità (Mimetismo, Mutazione, Impulso Radar, Scudo Quantico)',
-      '• EMOTE IN PARTITA: [1] Saluto   [2] Sospetto   [3] Danza Zero-G   [4] Scansione',
-      '• MAPPA TATTICA: [M] oppure tocca la Minimappa in alto a destra',
-    ].join('\n');
-
-    const bodyTxt = this.add.text(mx + 38, my + 104, guideText, {
-      fontFamily: UITheme.fontBody,
-      fontSize: '25px',
-      fontStyle: '600',
-      color: '#e8f1ff',
-      lineSpacing: 14,
-      wordWrap: { width: mw - 76 },
-      resolution: 2,
-    });
-
-    const prefs = loadPrefs();
-    const volLabel = this.add.text(
-      mx + 38,
-      my + 432,
-      `MUSICA: ${Math.round(prefs.musicVol * 100)}%       |       EFFETTI SFX: ${Math.round(prefs.sfxVol * 100)}%`,
-      {
-        fontFamily: UITheme.fontMono,
-        fontSize: '22px',
-        color: UITheme.amber,
-        resolution: 2,
-      },
-    );
-
-    const musBtn = createSciFiButton(this, {
-      x: mx + 205,
-      y: my + 520,
-      w: 330,
-      h: 66,
-      label: 'CAMBIA VOL MUSICA',
-      fontSize: 19,
-      onClick: () => {
-        const p = loadPrefs();
-        p.musicVol = Math.round(((p.musicVol + 0.25) % 1.25) * 100) / 100;
-        if (p.musicVol > 1) p.musicVol = 0;
-        savePrefs(p);
-        SoundEngine.refreshPrefs();
-        SoundEngine.playSfx('ui_click');
-        volLabel.setText(
-          `MUSICA: ${Math.round(p.musicVol * 100)}%       |       EFFETTI SFX: ${Math.round(p.sfxVol * 100)}%`,
-        );
-      },
-    });
-
-    const sfxBtn = createSciFiButton(this, {
-      x: mx + 570,
-      y: my + 520,
-      w: 330,
-      h: 66,
-      label: 'CAMBIA VOL SFX',
-      accent: UITheme.borderAmber,
-      fontSize: 19,
-      onClick: () => {
-        const p = loadPrefs();
-        p.sfxVol = Math.round(((p.sfxVol + 0.25) % 1.25) * 100) / 100;
-        if (p.sfxVol > 1) p.sfxVol = 0.25;
-        savePrefs(p);
-        SoundEngine.refreshPrefs();
-        SoundEngine.playSfx('ui_click');
-        volLabel.setText(
-          `MUSICA: ${Math.round(p.musicVol * 100)}%       |       EFFETTI SFX: ${Math.round(p.sfxVol * 100)}%`,
-        );
-      },
-    });
-
-    const closeBtn = createSciFiButton(this, {
-      x: mx + mw - 135,
-      y: my + mh - 62,
-      w: 205,
-      h: 62,
-      label: 'CHIUDI',
-      accent: UITheme.borderCrimson,
-      fontSize: 20,
-      onClick: () => this.clearModal(),
-    });
-
-    root.add([bg, block, panel, title, bodyTxt, volLabel, musBtn, sfxBtn, closeBtn]);
-  }
-
   override update(_time: number, delta: number): void {
     const dt = delta / 1000;
     const { width: w, height: h } = this.scale;
@@ -548,10 +549,9 @@ export class MenuScene extends Phaser.Scene {
       }
     }
 
-    // Periodic cosmic shooting stars in background!
     this.starTimer -= dt;
     if (this.starTimer <= 0) {
-      this.starTimer = 0.85 + Math.random() * 1.4;
+      this.starTimer = 0.95 + Math.random() * 1.4;
       const sx = w * (0.35 + Math.random() * 0.65);
       const sy = Math.random() * h * 0.45;
       const streak = this.add.rectangle(sx, sy, 28, 3, 0x00f5d4, 0.75).setAngle(22);

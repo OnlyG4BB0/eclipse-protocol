@@ -1,13 +1,24 @@
-import type { MatchSettings, PlayerPrefs } from './types';
+import type { MatchSettings, PlayerPrefs, QualityPreset, SeasonPreference } from './types';
 
 export const APP_TITLE = 'ECLIPSE PROTOCOL';
 export const APP_SUBTITLE = 'OPERAZIONE HELIOS // ANOMALIA COSMICA';
-export const APP_VERSION = '1.0.0';
-export const APP_CREATOR = 'OnlyG4BB0';
+export const APP_VERSION = '1.2.0';
+export const APP_CREATOR = 'Only_G4bb0';
+export const APP_COLLABORATORS: readonly { name: string; role: string }[] = [
+  { name: 'Kiri', role: 'Game designer & Co-creazione' },
+];
 
-/** PeerJS room ID prefix so room codes stay 5 uppercase alphanumeric chars. */
+/** PeerJS room ID prefix — shared between Web (GitHub Pages) & Android APK for 100% cross-play! */
 export const PEER_ROOM_PREFIX = 'ECLIPSE-PROTO-V1-';
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+
+/** Public STUN ICE servers so Android 4G/5G and Desktop Wi-Fi connect reliably in P2P. */
+export const PEER_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
+];
 
 /** World grid & physics constants (HD 2.5D Pixel Art). */
 export const TILE_SIZE = 24;
@@ -16,7 +27,7 @@ export const SPRITE_H = 64;
 export const SPRITE_WORLD_SCALE = 1.15;
 
 export const PLAYER_RADIUS = 11;
-export const BASE_MOVE_SPEED = 152; // px/sec at 1.0x
+export const BASE_MOVE_SPEED = 152;
 export const SIM_TICK_HZ = 20;
 export const SIM_DT = 1 / SIM_TICK_HZ;
 
@@ -43,6 +54,9 @@ export const WRAITH_CLOAK_SEC = 9;
 export const WRAITH_COOLDOWN_SEC = 24;
 export const MIMIC_MORPH_SEC = 14;
 export const MIMIC_COOLDOWN_SEC = 26;
+export const SLAUGHTER_OVERDRIVE_SEC = 18;
+export const SLAUGHTER_COOLDOWN_SEC = 30;
+export const SLAUGHTER_SPEED_MUL = 1.32;
 export const TRACKER_PULSE_SEC = 7;
 export const TRACKER_COOLDOWN_SEC = 20;
 export const GUARDIAN_COOLDOWN_SEC = 28;
@@ -64,39 +78,87 @@ export const DEFAULT_SETTINGS: MatchSettings = {
   emergencyPerPlayer: 1,
   specialRoles: true,
   confirmEjects: true,
+  enabledRoles: {
+    medic: true,
+    engineer: true,
+    tracker: true,
+    guardian: true,
+    wraith: true,
+    mimic: true,
+    slaughter: true,
+    anomaly: true,
+  },
 };
+
+function defaultQualityForDevice(): QualityPreset {
+  if (typeof window === 'undefined') return 'high';
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  return coarse ? 'balanced' : 'high';
+}
 
 export const DEFAULT_PREFS: PlayerPrefs = {
   name: 'Operativo',
   look: {
     suit: 'cobalt',
+    pattern: 'stripes',
     visor: 'cyan',
     helmet: 'antenna',
+    neck: 'none',
+    hand: 'none',
+    back: 'eva',
   },
   musicVol: 0.55,
   sfxVol: 0.8,
+  voiceVol: 0.9,
   muted: false,
+  voiceEnabled: false,
   touchScale: 1.0,
+  quality: defaultQualityForDevice(),
+  showFps: false,
+  seasonOverride: 'auto',
+  seenVersion: '',
 };
 
-const PREFS_KEY = 'eclipse_protocol_prefs_v1';
+const PREFS_KEY = 'eclipse_protocol_prefs_v2';
 
 export function loadPrefs(): PlayerPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return { ...DEFAULT_PREFS, look: { ...DEFAULT_PREFS.look } };
     const parsed = JSON.parse(raw) as Partial<PlayerPrefs>;
+    const q: QualityPreset =
+      parsed.quality === 'high' || parsed.quality === 'balanced' || parsed.quality === 'performance'
+        ? parsed.quality
+        : defaultQualityForDevice();
+    const season: SeasonPreference =
+      parsed.seasonOverride === 'auto' ||
+      parsed.seasonOverride === 'none' ||
+      parsed.seasonOverride === 'halloween' ||
+      parsed.seasonOverride === 'winter'
+        ? parsed.seasonOverride
+        : 'auto';
+
     return {
       name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 14) : DEFAULT_PREFS.name,
       look: {
         suit: typeof parsed.look?.suit === 'string' ? parsed.look.suit : DEFAULT_PREFS.look.suit,
+        pattern: typeof parsed.look?.pattern === 'string' ? parsed.look.pattern : DEFAULT_PREFS.look.pattern,
         visor: typeof parsed.look?.visor === 'string' ? parsed.look.visor : DEFAULT_PREFS.look.visor,
         helmet: typeof parsed.look?.helmet === 'string' ? parsed.look.helmet : DEFAULT_PREFS.look.helmet,
+        neck: typeof parsed.look?.neck === 'string' ? parsed.look.neck : DEFAULT_PREFS.look.neck,
+        hand: typeof parsed.look?.hand === 'string' ? parsed.look.hand : DEFAULT_PREFS.look.hand,
+        back: typeof parsed.look?.back === 'string' ? parsed.look.back : DEFAULT_PREFS.look.back,
       },
       musicVol: typeof parsed.musicVol === 'number' ? Math.max(0, Math.min(1, parsed.musicVol)) : DEFAULT_PREFS.musicVol,
       sfxVol: typeof parsed.sfxVol === 'number' ? Math.max(0, Math.min(1, parsed.sfxVol)) : DEFAULT_PREFS.sfxVol,
+      voiceVol: typeof parsed.voiceVol === 'number' ? Math.max(0, Math.min(1, parsed.voiceVol)) : DEFAULT_PREFS.voiceVol,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_PREFS.muted,
-      touchScale: typeof parsed.touchScale === 'number' ? Math.max(0.75, Math.min(1.35, parsed.touchScale)) : 1.0,
+      voiceEnabled: typeof parsed.voiceEnabled === 'boolean' ? parsed.voiceEnabled : DEFAULT_PREFS.voiceEnabled,
+      touchScale: typeof parsed.touchScale === 'number' ? Math.max(0.75, Math.min(1.4, parsed.touchScale)) : 1.0,
+      quality: q,
+      showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : false,
+      seasonOverride: season,
+      seenVersion: typeof parsed.seenVersion === 'string' ? parsed.seenVersion : '',
     };
   } catch {
     return { ...DEFAULT_PREFS, look: { ...DEFAULT_PREFS.look } };
@@ -107,6 +169,6 @@ export function savePrefs(prefs: PlayerPrefs): void {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
-    // Ignore private-mode storage quota errors
+    // Ignore storage errors in restricted WebViews
   }
 }

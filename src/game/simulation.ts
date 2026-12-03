@@ -13,6 +13,9 @@ import {
   MIMIC_MORPH_SEC,
   REPORT_RANGE,
   SABOTAGE_COOLDOWN_SEC,
+  SLAUGHTER_COOLDOWN_SEC,
+  SLAUGHTER_OVERDRIVE_SEC,
+  SLAUGHTER_SPEED_MUL,
   TILE_SIZE,
   TRACKER_COOLDOWN_SEC,
   TRACKER_PULSE_SEC,
@@ -20,6 +23,7 @@ import {
   WRAITH_CLOAK_SEC,
   WRAITH_COOLDOWN_SEC,
 } from '../config';
+import { COLLAB_PRESETS } from '../content/cosmetics';
 import { MAPS } from '../content/maps';
 import { isEclipseTeam, ROLES } from '../content/roles';
 import { TASK_TEMPLATES } from '../content/tasks';
@@ -151,6 +155,7 @@ export function stepMatch(
     if (p.medScanTimer > 0) p.medScanTimer = Math.max(0, p.medScanTimer - dt);
     if (p.cloakTimer > 0) p.cloakTimer = Math.max(0, p.cloakTimer - dt);
     if (p.mimicTimer > 0) p.mimicTimer = Math.max(0, p.mimicTimer - dt);
+    if (p.overdriveTimer > 0) p.overdriveTimer = Math.max(0, p.overdriveTimer - dt);
     if (p.trackerTimer > 0) p.trackerTimer = Math.max(0, p.trackerTimer - dt);
     if (p.emoteTimer > 0) {
       p.emoteTimer = Math.max(0, p.emoteTimer - dt);
@@ -187,8 +192,9 @@ export function stepMatch(
       if (Math.abs(dx) > 0.08) {
         p.facing = dx < 0 ? -1 : 1;
       }
-      p.vx = dx * speed;
-      p.vy = dy * speed;
+      const pSpeed = p.overdriveTimer > 0 ? speed * SLAUGHTER_SPEED_MUL : speed;
+      p.vx = dx * pSpeed;
+      p.vy = dy * pSpeed;
 
       if (!p.alive) {
         // Ghosts phase smoothly through walls inside world bounds
@@ -408,6 +414,12 @@ export function tryRoleAbility(state: MatchState, actorId: string): boolean {
       pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'morph', x: p.x, y: p.y });
       return true;
     }
+    case 'slaughter': {
+      p.overdriveTimer = SLAUGHTER_OVERDRIVE_SEC;
+      p.abilityCooldown = SLAUGHTER_COOLDOWN_SEC;
+      pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'morph', x: p.x, y: p.y });
+      return true;
+    }
     case 'tracker': {
       p.trackerTimer = TRACKER_PULSE_SEC;
       p.abilityCooldown = TRACKER_COOLDOWN_SEC;
@@ -570,8 +582,10 @@ export function buildPublicSnapshot(state: MatchState, viewerId: string, sinceEv
   const viewerIsGhost = !me.alive;
   const matchEnded = state.phase === 'ended';
 
+  const springPresetLook = COLLAB_PRESETS[0]!.look;
   const actors: PublicActorView[] = state.players.map((p) => {
     const morphed = p.mimicTimer > 0 && p.mimicTargetLook !== null && p.mimicTargetName !== null;
+    const overdriven = p.overdriveTimer > 0;
     const knownAlly = viewerIsEclipse && isEclipseTeam(p.role);
     const showMutated = matchEnded && isEclipseTeam(p.role);
 
@@ -580,7 +594,7 @@ export function buildPublicSnapshot(state: MatchState, viewerId: string, sinceEv
       name: p.name,
       displayName: morphed ? p.mimicTargetName! : p.name,
       trueLook: { ...p.look },
-      displayLook: morphed ? { ...p.mimicTargetLook! } : { ...p.look },
+      displayLook: overdriven ? { ...springPresetLook } : morphed ? { ...p.mimicTargetLook! } : { ...p.look },
       alive: p.alive,
       x: p.x,
       y: p.y,

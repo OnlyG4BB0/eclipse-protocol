@@ -1,4 +1,4 @@
-export type MapId = 'helios' | 'erebus' | 'abyss';
+export type MapId = 'helios' | 'erebus' | 'abyss' | 'security87';
 
 export type Team = 'crew' | 'eclipse' | 'neutral';
 
@@ -11,12 +11,17 @@ export type RoleId =
   | 'assimilator'
   | 'wraith'
   | 'mimic'
+  | 'slaughter'
   | 'anomaly';
 
 export type SuitLook = {
   suit: string;
+  pattern: string;
   visor: string;
   helmet: string;
+  neck: string;
+  hand: string;
+  back: string;
 };
 
 export type KillStyleId = 'tendrils' | 'visor_shatter' | 'void_rift';
@@ -35,6 +40,11 @@ export type SabotageKind = 'blackout' | 'meltdown' | 'comms';
 
 export type SurveillanceKind = 'cctv' | 'motion_log' | 'sonar';
 
+export type QualityPreset = 'high' | 'balanced' | 'performance';
+
+export type SeasonTheme = 'none' | 'halloween' | 'winter';
+export type SeasonPreference = 'auto' | SeasonTheme;
+
 export type MatchSettings = {
   mapId: MapId | 'random';
   maxPlayers: number;
@@ -50,6 +60,7 @@ export type MatchSettings = {
   emergencyPerPlayer: number;
   specialRoles: boolean;
   confirmEjects: boolean;
+  enabledRoles: Partial<Record<RoleId, boolean>>;
 };
 
 export type PlayerPrefs = {
@@ -57,6 +68,12 @@ export type PlayerPrefs = {
   look: SuitLook;
   musicVol: number;
   sfxVol: number;
+  voiceVol: number;
   muted: boolean;
+  voiceEnabled: boolean;
   touchScale: number;
+  quality: QualityPreset;
+  showFps: boolean;
+  seasonOverride: SeasonPreference;
+  seenVersion: string;
 };

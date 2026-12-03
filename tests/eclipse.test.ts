@@ -21,7 +21,15 @@ function makeSlots(count: number): LobbySlot[] {
   return Array.from({ length: count }, (_, idx) => ({
     id: `p_${idx + 1}`,
     name: `Op${idx + 1}`,
-    look: { suit: 'cobalt', visor: 'cyan', helmet: 'none' },
+    look: {
+      suit: 'cobalt',
+      pattern: 'none',
+      visor: 'cyan',
+      helmet: 'none',
+      neck: 'none',
+      hand: 'none',
+      back: 'eva',
+    },
     isBot: idx > 0,
     isHost: idx === 0,
   }));

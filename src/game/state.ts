@@ -33,6 +33,7 @@ export type PlayerState = {
   mimicTargetLook: SuitLook | null;
   mimicTargetName: string | null;
   mimicTimer: number;
+  overdriveTimer: number;
   trackerTimer: number;
   shielded: boolean;
   watchingSurveillance: boolean;

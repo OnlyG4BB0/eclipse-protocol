@@ -4,6 +4,7 @@ import {
   EMERGENCY_RANGE,
   INTERACT_RANGE,
   KILL_RANGE,
+  loadPrefs,
   REPORT_RANGE,
   TILE_SIZE,
   VENT_RANGE,
@@ -11,10 +12,12 @@ import {
 import { MAPS } from '../../content/maps';
 import { isEclipseTeam, ROLES } from '../../content/roles';
 import { TASK_TEMPLATES } from '../../content/tasks';
-import { buildNavGrid, getRoomAtWorld, tileCenter } from '../../game/collision';
+import { getRoomAtWorld, tileCenter } from '../../game/collision';
+import { getMapNav } from '../../game/simulation';
 import type { PublicSnapshot } from '../../game/state';
 import { GameSession } from '../../net/session';
-import type { EmoteId } from '../../types';
+import { ProximityVoice } from '../../net/voice';
+import type { EmoteId, MapId } from '../../types';
 import { CutsceneOverlay } from '../pixel/CutsceneOverlay';
 import { EndMatchOverlay } from '../ui/EndMatchOverlay';
 import { MeetingOverlay } from '../ui/MeetingOverlay';
@@ -26,10 +29,6 @@ import { TouchControls } from '../ui/TouchControls';
 
 type ActionButtonWidget = {
   root: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Graphics;
-  labelTxt: Phaser.GameObjects.Text;
-  keyTxt: Phaser.GameObjects.Text;
-  cdTxt: Phaser.GameObjects.Text;
   setState: (enabled: boolean, cooldown: number, accent: number, labelOverride?: string) => void;
 };
 
@@ -47,9 +46,13 @@ export class MatchHUDScene extends Phaser.Scene {
   private sabotageAlertTxt!: Phaser.GameObjects.Text;
   private roleChipTxt!: Phaser.GameObjects.Text;
   private roomChipTxt!: Phaser.GameObjects.Text;
-  private minimapGfx!: Phaser.GameObjects.Graphics;
+  private fpsTxt!: Phaser.GameObjects.Text;
+  private minimapStaticGfx!: Phaser.GameObjects.Graphics;
+  private minimapDotsGfx!: Phaser.GameObjects.Graphics;
+  private bakedMinimapId: MapId | null = null;
   private fullMapOverlay: Phaser.GameObjects.Container | null = null;
   private fullMapGfx: Phaser.GameObjects.Graphics | null = null;
+  private pauseOverlay: Phaser.GameObjects.Container | null = null;
 
   private btnUse!: ActionButtonWidget;
   private btnReport!: ActionButtonWidget;
@@ -71,6 +74,9 @@ export class MatchHUDScene extends Phaser.Scene {
 
   private revealedAtStart = false;
   private lastSeenEventId = 0;
+  private lastTaskSignature = '';
+  private lastRoomName = '';
+  private lastRoleId = '';
 
   constructor() {
     super('MatchHUDScene');
@@ -79,6 +85,11 @@ export class MatchHUDScene extends Phaser.Scene {
   create(): void {
     this.revealedAtStart = false;
     this.lastSeenEventId = 0;
+    this.bakedMinimapId = null;
+    this.lastTaskSignature = '';
+    this.lastRoomName = '';
+    this.lastRoleId = '';
+    this.pauseOverlay = null;
 
     this.taskModal = new TaskModal(this);
     this.sabotageModal = new SabotageModal(this);
@@ -121,22 +132,23 @@ export class MatchHUDScene extends Phaser.Scene {
     hotkey: string,
     onClick: () => void,
   ): ActionButtonWidget {
-    const w = 160;
-    const h = 104;
+    const scale = loadPrefs().touchScale;
+    const w = Math.round(158 * scale);
+    const h = Math.round(102 * scale);
     const bg = this.add.graphics();
     const labelTxt = this.add
       .text(0, -10, label, {
         fontFamily: UITheme.fontDisplay,
-        fontSize: '18px',
+        fontSize: `${Math.round(17 * scale)}px`,
         fontStyle: '900',
         color: '#ffffff',
         resolution: 2,
       })
       .setOrigin(0.5);
     const keyTxt = this.add
-      .text(0, 26, `[${hotkey}]`, {
+      .text(0, Math.round(25 * scale), `[${hotkey}]`, {
         fontFamily: UITheme.fontMono,
-        fontSize: '16px',
+        fontSize: `${Math.round(15 * scale)}px`,
         color: UITheme.textMuted,
         resolution: 2,
       })
@@ -144,7 +156,7 @@ export class MatchHUDScene extends Phaser.Scene {
     const cdTxt = this.add
       .text(0, -10, '', {
         fontFamily: UITheme.fontDisplay,
-        fontSize: '30px',
+        fontSize: `${Math.round(28 * scale)}px`,
         fontStyle: '900',
         color: '#ffffff',
         resolution: 2,
@@ -160,7 +172,14 @@ export class MatchHUDScene extends Phaser.Scene {
       onClick();
     });
 
+    // Optimization: dirty-check state so Graphics only redraws when visual state actually changes!
+    let prevKey = '';
     const setState = (enabled: boolean, cooldown: number, accent: number, labelOverride?: string): void => {
+      const cdInt = cooldown > 0.1 ? Math.ceil(cooldown) : 0;
+      const stateKey = `${enabled ? 1 : 0}|${cdInt}|${accent}|${labelOverride ?? ''}`;
+      if (stateKey === prevKey) return;
+      prevKey = stateKey;
+
       bg.clear();
       bg.fillStyle(enabled ? 0x101e3b : 0x090e1c, enabled ? 0.94 : 0.68);
       bg.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
@@ -168,8 +187,8 @@ export class MatchHUDScene extends Phaser.Scene {
       bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
       if (labelOverride) labelTxt.setText(labelOverride);
 
-      if (cooldown > 0.1) {
-        cdTxt.setText(`${Math.ceil(cooldown)}s`).setVisible(true);
+      if (cdInt > 0) {
+        cdTxt.setText(`${cdInt}s`).setVisible(true);
         labelTxt.setAlpha(0.18);
       } else {
         cdTxt.setVisible(false);
@@ -178,13 +197,13 @@ export class MatchHUDScene extends Phaser.Scene {
     };
 
     setState(false, 0, UITheme.borderCyan);
-    return { root, bg, labelTxt, keyTxt, cdTxt, setState };
+    return { root, setState };
   }
 
   private buildHudWidgets(): void {
     const { width: w, height: h } = this.scale;
+    const prefs = loadPrefs();
 
-    // 1. Top-Left Full HD Task Progress & Checklist Panel
     const topPanel = this.add.graphics().setDepth(1700);
     drawSciFiPanel(topPanel, 24, 24, 460, 272, UITheme.borderCyan, 0.86);
 
@@ -212,6 +231,17 @@ export class MatchHUDScene extends Phaser.Scene {
       })
       .setDepth(1701);
 
+    this.fpsTxt = this.add
+      .text(28, 306, '', {
+        fontFamily: UITheme.fontMono,
+        fontSize: '16px',
+        fontStyle: '700',
+        color: '#38ef7d',
+        resolution: 2,
+      })
+      .setDepth(1705)
+      .setVisible(prefs.showFps);
+
     this.sabotageAlertTxt = this.add
       .text(w / 2, 34, '', {
         fontFamily: UITheme.fontDisplay,
@@ -226,7 +256,7 @@ export class MatchHUDScene extends Phaser.Scene {
       .setDepth(1750)
       .setVisible(false);
 
-    // 2. Top-Right Role Chip, Room Indicator, Tactical Minimap & Menu Button
+    // Top-Right Minimap + Pause & Mic Chips
     const mapBoxW = 290;
     const mapBoxH = 248;
     const mapBoxX = w - mapBoxW - 24;
@@ -253,7 +283,9 @@ export class MatchHUDScene extends Phaser.Scene {
       })
       .setDepth(1702);
 
-    this.minimapGfx = this.add.graphics().setDepth(1702);
+    this.minimapStaticGfx = this.add.graphics().setDepth(1701);
+    this.minimapDotsGfx = this.add.graphics().setDepth(1702);
+
     const mapHit = this.add
       .rectangle(mapBoxX + mapBoxW / 2, mapBoxY + 152, mapBoxW - 16, 170, 0xffffff, 0)
       .setInteractive({ useHandCursor: true })
@@ -265,17 +297,30 @@ export class MatchHUDScene extends Phaser.Scene {
       y: 56,
       w: 152,
       h: 56,
-      label: 'MENU',
-      accent: UITheme.borderCrimson,
+      label: 'PAUSA',
+      accent: UITheme.borderCyan,
       fontSize: 18,
-      onClick: () => {
-        GameSession.disconnect();
-        this.scene.stop('MatchScene');
-        this.scene.start('MenuScene');
-      },
+      onClick: () => this.togglePause(),
     }).setDepth(1705);
 
-    // 3. Bottom-Center Interactive Emote Bar ([1] [2] [3] [4]) — playable via keyboard OR tap!
+    if (ProximityVoice.isEnabled()) {
+      createSciFiButton(this, {
+        x: mapBoxX - 94,
+        y: 124,
+        w: 152,
+        h: 52,
+        label: ProximityVoice.isMicMuted() ? 'MIC: OFF' : 'MIC: ON',
+        accent: ProximityVoice.isMicMuted() ? UITheme.borderCrimson : 0x38ef7d,
+        fontSize: 16,
+        onClick: () => {
+          ProximityVoice.toggleMicMute();
+          SoundEngine.playSfx('ui_click');
+          this.scene.restart();
+        },
+      }).setDepth(1705);
+    }
+
+    // Bottom-Center Emote Bar
     const emotes: { id: EmoteId; label: string; key: string; accent: number }[] = [
       { id: 'wave', label: 'SALUTO', key: '1', accent: UITheme.borderCyan },
       { id: 'alert', label: 'SOSPETTO', key: '2', accent: UITheme.borderAmber },
@@ -296,11 +341,12 @@ export class MatchHUDScene extends Phaser.Scene {
       }).setDepth(1800);
     });
 
-    // 4. Bottom-Right Ergonomic Full HD Action Deck
-    const baseRight = w - 104;
-    const row1Y = h - 196;
-    const row2Y = h - 76;
-    const stepX = 178;
+    // Bottom-Right Ergonomic Action Deck (scales with user's Touch Scale preference!)
+    const sc = prefs.touchScale;
+    const baseRight = w - Math.round(102 * sc);
+    const stepX = Math.round(176 * sc);
+    const row2Y = h - Math.round(74 * sc);
+    const row1Y = row2Y - Math.round(120 * sc);
 
     this.btnUse = this.makeActionBtn(baseRight, row2Y, 'USA', 'E', () => this.triggerUse());
     this.btnReport = this.makeActionBtn(baseRight - stepX, row2Y, 'SEGNALA', 'R', () => this.triggerReport());
@@ -308,6 +354,84 @@ export class MatchHUDScene extends Phaser.Scene {
     this.btnVent = this.makeActionBtn(baseRight - stepX, row1Y, 'CONDOTTO', 'F', () => this.triggerVent(false));
     this.btnAbility = this.makeActionBtn(baseRight - stepX * 2, row2Y, 'ABILITÀ', 'X', () => this.triggerAbility());
     this.btnSabotage = this.makeActionBtn(baseRight - stepX * 2, row1Y, 'SABOTA', 'V', () => this.triggerSabotageMenu());
+  }
+
+  private togglePause(): void {
+    if (this.pauseOverlay) {
+      this.pauseOverlay.destroy(true);
+      this.pauseOverlay = null;
+      SoundEngine.playSfx('ui_back');
+      return;
+    }
+
+    SoundEngine.playSfx('ui_click');
+    const { width: w, height: h } = this.scale;
+    const root = this.add.container(0, 0).setDepth(2600);
+    this.pauseOverlay = root;
+
+    const bg = this.add.rectangle(w / 2, h / 2, w, h, 0x02040a, 0.82).setInteractive();
+    const mw = 620;
+    const mh = 490;
+    const mx = w / 2 - mw / 2;
+    const my = h / 2 - mh / 2;
+    const panel = this.add.graphics();
+    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.98);
+    const block = this.add.rectangle(w / 2, h / 2, mw, mh, 0, 0).setInteractive();
+
+    const title = this.add
+      .text(w / 2, my + 52, 'PROTOCOLLO IN PAUSA', {
+        fontFamily: UITheme.fontDisplay,
+        fontSize: '30px',
+        fontStyle: '900',
+        color: UITheme.cyan,
+        resolution: 2,
+      })
+      .setOrigin(0.5);
+
+    const resumeBtn = createSciFiButton(this, {
+      x: w / 2,
+      y: my + 148,
+      w: 440,
+      h: 70,
+      label: 'RIPRENDI MISSIONE',
+      accent: 0x38ef7d,
+      fontSize: 21,
+      onClick: () => this.togglePause(),
+    });
+
+    const audioBtn = createSciFiButton(this, {
+      x: w / 2,
+      y: my + 240,
+      w: 440,
+      h: 68,
+      label: SoundEngine.isMuted() ? 'AUDIO: DISATTIVO' : 'AUDIO: ATTIVO',
+      accent: UITheme.borderAmber,
+      fontSize: 20,
+      onClick: () => {
+        SoundEngine.toggleMute();
+        this.togglePause();
+        this.togglePause();
+      },
+    });
+
+    const exitBtn = createSciFiButton(this, {
+      x: w / 2,
+      y: my + 340,
+      w: 440,
+      h: 70,
+      label: 'ABBANDONA PARTITA',
+      accent: UITheme.borderCrimson,
+      fontSize: 20,
+      onClick: () => {
+        SoundEngine.playSfx('ui_back');
+        GameSession.disconnect();
+        this.scene.stop('MatchScene');
+        this.scene.start('MenuScene');
+      },
+    });
+
+    bg.on('pointerdown', () => this.togglePause());
+    root.add([bg, block, panel, title, resumeBtn, audioBtn, exitBtn]);
   }
 
   private bindHotkeys(): void {
@@ -365,10 +489,14 @@ export class MatchHUDScene extends Phaser.Scene {
       if (!this.meetingOverlay.hasFocusedChat()) this.triggerEmote('scan');
     });
     kb.on('keydown-ESC', () => {
-      this.taskModal.close();
-      this.sabotageModal.close();
-      this.surveillanceModal.close();
-      if (this.fullMapOverlay) this.toggleFullMap();
+      if (this.taskModal.isOpen() || this.sabotageModal.isOpen() || this.surveillanceModal.isOpen() || this.fullMapOverlay) {
+        this.taskModal.close();
+        this.sabotageModal.close();
+        this.surveillanceModal.close();
+        if (this.fullMapOverlay) this.toggleFullMap();
+      } else if (!this.meetingOverlay.isOpen()) {
+        this.togglePause();
+      }
     });
   }
 
@@ -443,7 +571,7 @@ export class MatchHUDScene extends Phaser.Scene {
 
   private triggerUse(): void {
     const snap = GameSession.latestSnapshot;
-    if (!snap || snap.phase !== 'playing') return;
+    if (!snap || snap.phase !== 'playing' || this.pauseOverlay) return;
     if (this.taskModal.isOpen() || this.sabotageModal.isOpen() || this.surveillanceModal.isOpen()) return;
 
     const me = snap.actors.find((a) => a.id === snap.meId);
@@ -497,33 +625,33 @@ export class MatchHUDScene extends Phaser.Scene {
 
   private triggerReport(): void {
     const snap = GameSession.latestSnapshot;
-    if (!snap || snap.phase !== 'playing') return;
+    if (!snap || snap.phase !== 'playing' || this.pauseOverlay) return;
     GameSession.performAction('report');
   }
 
   private triggerKill(): void {
     const snap = GameSession.latestSnapshot;
-    if (!snap || snap.phase !== 'playing' || !isEclipseTeam(snap.myRole)) return;
+    if (!snap || snap.phase !== 'playing' || this.pauseOverlay || !isEclipseTeam(snap.myRole)) return;
     GameSession.performAction('kill');
   }
 
   private triggerVent(cycle: boolean): void {
     const snap = GameSession.latestSnapshot;
-    if (!snap || snap.phase !== 'playing') return;
+    if (!snap || snap.phase !== 'playing' || this.pauseOverlay) return;
     SoundEngine.playSfx('vent');
     GameSession.performAction(snap.myInVentId && cycle ? 'vent_cycle' : 'vent');
   }
 
   private triggerAbility(): void {
     const snap = GameSession.latestSnapshot;
-    if (!snap || snap.phase !== 'playing') return;
+    if (!snap || snap.phase !== 'playing' || this.pauseOverlay) return;
     SoundEngine.playSfx('ability');
     GameSession.performAction('ability');
   }
 
   private triggerSabotageMenu(): void {
     const snap = GameSession.latestSnapshot;
-    if (!snap || snap.phase !== 'playing' || !isEclipseTeam(snap.myRole)) return;
+    if (!snap || snap.phase !== 'playing' || this.pauseOverlay || !isEclipseTeam(snap.myRole)) return;
     if (this.sabotageModal.isOpen()) {
       this.sabotageModal.close();
       return;
@@ -554,6 +682,7 @@ export class MatchHUDScene extends Phaser.Scene {
           this.taskModal.close();
           this.sabotageModal.close();
           this.surveillanceModal.close();
+          if (this.pauseOverlay) this.togglePause();
           if (this.fullMapOverlay) this.toggleFullMap();
           this.cutscenes.showMeetingBanner(ev.callerName, ev.reason, ev.victimName);
           break;
@@ -574,6 +703,11 @@ export class MatchHUDScene extends Phaser.Scene {
     const snap = GameSession.latestSnapshot;
     if (!snap) return;
 
+    if (this.fpsTxt.visible) {
+      this.fpsTxt.setText(`FPS: ${Math.round(this.game.loop.actualFps)}`);
+    }
+
+    GameSession.updateVoiceSpatial();
     this.processEvents(snap);
 
     this.meetingOverlay.sync(
@@ -604,6 +738,7 @@ export class MatchHUDScene extends Phaser.Scene {
     let dy = 0;
     const modalBlocking =
       snap.phase !== 'playing' ||
+      this.pauseOverlay !== null ||
       this.taskModal.isOpen() ||
       this.sabotageModal.isOpen() ||
       this.surveillanceModal.isOpen();
@@ -635,31 +770,44 @@ export class MatchHUDScene extends Phaser.Scene {
     if (!me) return;
 
     const roleDef = ROLES[snap.myRole];
-    this.roleChipTxt.setText(roleDef.name.toUpperCase()).setColor(roleDef.color);
+    if (this.lastRoleId !== snap.myRole) {
+      this.lastRoleId = snap.myRole;
+      this.roleChipTxt.setText(roleDef.name.toUpperCase()).setColor(roleDef.color);
+    }
 
-    const nav = buildNavGrid(map);
+    // Optimization: uses cached getMapNav instead of rebuilding grid 60x/sec!
+    const nav = getMapNav(snap.mapId);
     const curRoom = getRoomAtWorld(nav, map, me.x, me.y);
-    this.roomChipTxt.setText(curRoom ? curRoom.name.toUpperCase() : 'CORRIDOIO');
+    const roomStr = curRoom ? curRoom.name.toUpperCase() : 'CORRIDOIO';
+    if (roomStr !== this.lastRoomName) {
+      this.lastRoomName = roomStr;
+      this.roomChipTxt.setText(roomStr);
+    }
 
-    if (snap.taskProgress < 0) {
-      this.taskBarFill.width = 0;
-      this.taskListTxt.setText('⚠ COMMS JAMMING ATTIVO\nRipara le Comunicazioni per\nripristinare la telemetria!');
-    } else {
-      this.taskBarFill.width = Math.round(414 * snap.taskProgress);
-      if (isEclipseTeam(snap.myRole)) {
-        this.taskListTxt.setText(
-          `OBIETTIVO ECLISSI:\n• Sabota i sistemi [V]\n• Usa i condotti [F/C]\n• Assimila l’equipaggio [Q]`,
-        );
-      } else if (snap.myRole === 'anomaly') {
-        this.taskListTxt.setText(`OBIETTIVO PARADOSSO:\n• Comportati in modo sospetto\n• Fatti espellere ai voti!`);
+    // Dirty-check task checklist text to avoid Canvas text re-rasterizing every frame!
+    const taskSig = `${snap.taskProgress.toFixed(2)}|${snap.myRole}|${snap.myCompletedTasks.join(',')}`;
+    if (taskSig !== this.lastTaskSignature) {
+      this.lastTaskSignature = taskSig;
+      if (snap.taskProgress < 0) {
+        this.taskBarFill.width = 0;
+        this.taskListTxt.setText('⚠ COMMS JAMMING ATTIVO\nRipara le Comunicazioni per\nripristinare la telemetria!');
       } else {
-        const lines = snap.myAssignedTasks.slice(0, 5).map((tid) => {
-          const st = map.tasks.find((t) => t.id === tid);
-          const done = snap.myCompletedTasks.includes(tid);
-          const title = st ? `${st.roomName}: ${TASK_TEMPLATES[st.kind].title.split(' ')[0]}` : tid;
-          return `${done ? '✓' : '○'} ${title}`;
-        });
-        this.taskListTxt.setText(lines.join('\n'));
+        this.taskBarFill.width = Math.round(414 * snap.taskProgress);
+        if (isEclipseTeam(snap.myRole)) {
+          this.taskListTxt.setText(
+            `OBIETTIVO ECLISSI:\n• Sabota i sistemi [V]\n• Usa i condotti [F/C]\n• Assimila l’equipaggio [Q]`,
+          );
+        } else if (snap.myRole === 'anomaly') {
+          this.taskListTxt.setText(`OBIETTIVO PARADOSSO:\n• Comportati in modo sospetto\n• Fatti espellere ai voti!`);
+        } else {
+          const lines = snap.myAssignedTasks.slice(0, 5).map((tid) => {
+            const st = map.tasks.find((t) => t.id === tid);
+            const done = snap.myCompletedTasks.includes(tid);
+            const title = st ? `${st.roomName}: ${TASK_TEMPLATES[st.kind].title.split(' ')[0]}` : tid;
+            return `${done ? '✓' : '○'} ${title}`;
+          });
+          this.taskListTxt.setText(lines.join('\n'));
+        }
       }
     }
 
@@ -672,7 +820,7 @@ export class MatchHUDScene extends Phaser.Scene {
           `⚠ ALLERTA: ${sStation?.label.toUpperCase() ?? snap.activeSabotage.kind.toUpperCase()} (${sStation?.roomName})${timerPart}`,
         )
         .setVisible(true);
-    } else {
+    } else if (this.sabotageAlertTxt.visible) {
       this.sabotageAlertTxt.setVisible(false);
     }
 
@@ -754,13 +902,13 @@ export class MatchHUDScene extends Phaser.Scene {
       );
     }
 
-    const hasActiveAbility = ['wraith', 'mimic', 'tracker', 'guardian'].includes(snap.myRole);
+    const hasActiveAbility = ['wraith', 'mimic', 'slaughter', 'tracker', 'guardian'].includes(snap.myRole);
     this.btnAbility.root.setVisible(hasActiveAbility);
     if (hasActiveAbility) {
       this.btnAbility.setState(
         me.alive && snap.myAbilityCooldown <= 0,
         snap.myAbilityCooldown,
-        UITheme.borderAmber,
+        snap.myRole === 'slaughter' ? UITheme.borderViolet : UITheme.borderAmber,
         roleDef.abilityLabel ?? 'ABILITÀ',
       );
     }
@@ -781,37 +929,42 @@ export class MatchHUDScene extends Phaser.Scene {
     const sx = mw / (map.cols * TILE_SIZE);
     const sy = mh / (map.rows * TILE_SIZE);
 
-    this.minimapGfx.clear();
-    for (const rm of map.rooms) {
-      this.minimapGfx.fillStyle(0x1e3a5f, 0.78);
-      this.minimapGfx.fillRect(
-        mx + rm.col * TILE_SIZE * sx,
-        my + rm.row * TILE_SIZE * sy,
-        rm.w * TILE_SIZE * sx,
-        rm.h * TILE_SIZE * sy,
-      );
-    }
-    for (const cor of map.corridors) {
-      this.minimapGfx.fillStyle(0x172554, 0.68);
-      this.minimapGfx.fillRect(
-        mx + cor.col * TILE_SIZE * sx,
-        my + cor.row * TILE_SIZE * sy,
-        cor.w * TILE_SIZE * sx,
-        cor.h * TILE_SIZE * sy,
-      );
+    // Optimization: draw static rooms/corridors ONCE per map!
+    if (this.bakedMinimapId !== snap.mapId) {
+      this.bakedMinimapId = snap.mapId;
+      this.minimapStaticGfx.clear();
+      for (const rm of map.rooms) {
+        this.minimapStaticGfx.fillStyle(0x1e3a5f, 0.78);
+        this.minimapStaticGfx.fillRect(
+          mx + rm.col * TILE_SIZE * sx,
+          my + rm.row * TILE_SIZE * sy,
+          rm.w * TILE_SIZE * sx,
+          rm.h * TILE_SIZE * sy,
+        );
+      }
+      for (const cor of map.corridors) {
+        this.minimapStaticGfx.fillStyle(0x172554, 0.68);
+        this.minimapStaticGfx.fillRect(
+          mx + cor.col * TILE_SIZE * sx,
+          my + cor.row * TILE_SIZE * sy,
+          cor.w * TILE_SIZE * sx,
+          cor.h * TILE_SIZE * sy,
+        );
+      }
     }
 
+    // Only redraw tiny dynamic dots!
+    this.minimapDotsGfx.clear();
     for (const tid of snap.myAssignedTasks) {
       if (snap.myCompletedTasks.includes(tid)) continue;
       const st = map.tasks.find((t) => t.id === tid);
       if (st) {
-        this.minimapGfx.fillStyle(0xffb703, 1);
-        this.minimapGfx.fillCircle(mx + st.col * TILE_SIZE * sx, my + st.row * TILE_SIZE * sy, 4);
+        this.minimapDotsGfx.fillStyle(0xffb703, 1);
+        this.minimapDotsGfx.fillCircle(mx + st.col * TILE_SIZE * sx, my + st.row * TILE_SIZE * sy, 4);
       }
     }
-
-    this.minimapGfx.fillStyle(0x00f5d4, 1);
-    this.minimapGfx.fillCircle(mx + me.x * sx, my + me.y * sy, 5.5);
+    this.minimapDotsGfx.fillStyle(0x00f5d4, 1);
+    this.minimapDotsGfx.fillCircle(mx + me.x * sx, my + me.y * sy, 5.5);
 
     if (this.fullMapOverlay && this.fullMapGfx) {
       const fmw = 1280;

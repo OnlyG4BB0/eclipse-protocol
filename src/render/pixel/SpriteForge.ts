@@ -157,6 +157,158 @@ type PoseParams = {
   ledOn?: boolean;
 };
 
+function drawBackLayer(
+  pc: PixelCanvas,
+  back: string,
+  cx: number,
+  baseTop: number,
+  suit: SuitColorDef,
+  visor: VisorColorDef,
+  pose: PoseParams,
+  frame: number,
+): void {
+  const bpX = cx - 14;
+  const bpY = baseTop + 13;
+
+  switch (back) {
+    case 'jetpack': {
+      pc.roundedRect(bpX - 2, bpY, 5, 19, 2, '#334155');
+      pc.roundedRect(bpX + 3, bpY + 1, 5, 18, 2, '#475569');
+      pc.rect(bpX - 1, bpY + 4, 3, 2, '#f59e0b');
+      pc.rect(bpX + 4, bpY + 4, 3, 2, '#f59e0b');
+      const fl = frame % 2 === 0 ? 5 : 3;
+      pc.rect(bpX - 1, bpY + 19, 3, fl, '#38bdf8');
+      pc.rect(bpX + 4, bpY + 19, 3, fl - 1, '#00f5d4');
+      break;
+    }
+    case 'cloak': {
+      const sway = frame % 2 === 0 ? -1 : 1;
+      pc.roundedRect(cx - 15 + sway, baseTop + 12, 13, 27, 3, '#11131a');
+      pc.rect(cx - 14 + sway, baseTop + 37, 3, 4, '#090a0f');
+      pc.rect(cx - 9 + sway, baseTop + 38, 3, 3, '#090a0f');
+      break;
+    }
+    case 'wings': {
+      const flap = frame % 2 === 0 ? -1 : 1;
+      pc.line(cx - 8, baseTop + 19, cx - 21, baseTop + 10 + flap, visor.glow);
+      pc.line(cx - 8, baseTop + 21, cx - 20, baseTop + 16 + flap, visor.core);
+      pc.line(cx - 8, baseTop + 24, cx - 18, baseTop + 22 + flap, visor.glow);
+      pc.line(cx + 8, baseTop + 19, cx + 20, baseTop + 11 - flap, visor.glow);
+      pc.line(cx + 8, baseTop + 22, cx + 18, baseTop + 18 - flap, visor.core);
+      break;
+    }
+    case 'cryo_tank': {
+      pc.roundedRect(bpX, bpY - 1, 8, 19, 3, '#1e293b');
+      pc.roundedRect(bpX + 1, bpY + 2, 6, 13, 2, '#06b6d4');
+      pc.px(bpX + 3, bpY + 4 + (frame % 6), '#cffafe');
+      break;
+    }
+    case 'katana': {
+      pc.line(cx - 16, baseTop + 4, cx + 11, baseTop + 32, '#1e293b');
+      pc.line(cx - 15, baseTop + 4, cx - 10, baseTop + 9, '#ef4444');
+      pc.px(cx - 11, baseTop + 9, '#fbbf24');
+      break;
+    }
+    default: {
+      // Standard EVA Oxygen Pack
+      pc.roundedRect(bpX, bpY, 8, 18, 2, suit.deep);
+      pc.roundedRect(bpX + 1, bpY + 1, 6, 15, 2, suit.shadow);
+      pc.rect(bpX + 2, bpY + 3, 3, 4, '#1e293b');
+      pc.rect(bpX + 2, bpY + 4, 2, 2, pose.ledOn ? visor.glow : visor.dark);
+      pc.rect(bpX + 2, bpY + 10, 3, 5, '#475569');
+      if (pose.thrusterFlame) {
+        pc.rect(bpX + 2, bpY + 18, 3, 3, '#38bdf8');
+        pc.px(bpX + 3, bpY + 21, '#e0f2fe');
+      }
+      break;
+    }
+  }
+}
+
+function drawTorsoPattern(
+  pc: PixelCanvas,
+  pattern: string,
+  cx: number,
+  torsoY: number,
+  suit: SuitColorDef,
+  visor: VisorColorDef,
+  frame: number,
+): void {
+  switch (pattern) {
+    case 'stripes':
+      pc.rect(cx - 8, torsoY + 3, 16, 2, suit.trim);
+      pc.rect(cx - 8, torsoY + 9, 16, 2, suit.deep);
+      break;
+    case 'circuits':
+      pc.line(cx - 6, torsoY + 4, cx - 2, torsoY + 4, visor.glow);
+      pc.line(cx - 2, torsoY + 4, cx - 2, torsoY + 11, visor.glow);
+      pc.px(cx - 6, torsoY + 9, frame % 2 === 0 ? visor.core : visor.glow);
+      break;
+    case 'nebula':
+      pc.px(cx - 5, torsoY + 4, '#ffffff');
+      pc.px(cx + 3, torsoY + 3, '#f0abfc');
+      pc.px(cx - 2, torsoY + 10, '#67e8f9');
+      pc.px(cx + 5, torsoY + 11, '#ffffff');
+      break;
+    case 'camo':
+      pc.rect(cx - 7, torsoY + 3, 4, 3, suit.deep);
+      pc.rect(cx - 1, torsoY + 7, 5, 4, suit.deep);
+      pc.rect(cx - 6, torsoY + 10, 3, 3, suit.trim);
+      break;
+    case 'mecha':
+      pc.rect(cx - 5, torsoY + 3, 11, 9, suit.trim);
+      pc.rect(cx - 3, torsoY + 5, 7, 5, suit.shadow);
+      pc.px(cx - 6, torsoY + 3, '#475569');
+      pc.px(cx + 6, torsoY + 3, '#475569');
+      break;
+    case 'frayed':
+      pc.rect(cx - 9, torsoY + 14, 19, 5, '#11131a');
+      pc.px(cx - 8, torsoY + 19, '#11131a');
+      pc.px(cx - 3, torsoY + 20, '#11131a');
+      pc.px(cx + 2, torsoY + 19, '#11131a');
+      pc.px(cx + 7, torsoY + 20, '#11131a');
+      break;
+    default:
+      break;
+  }
+}
+
+function drawNeckLayer(pc: PixelCanvas, neck: string, cx: number, torsoY: number, visor: VisorColorDef): void {
+  switch (neck) {
+    case 'guard_tie':
+      // Black security tie + shiny yellow badge!
+      pc.rect(cx, torsoY + 1, 2, 10, '#0f172a');
+      pc.px(cx, torsoY + 11, '#0f172a');
+      pc.rect(cx - 6, torsoY + 4, 4, 4, '#facc15');
+      pc.px(cx - 5, torsoY + 5, '#fef9c3');
+      break;
+    case 'bowtie_black':
+      pc.rect(cx - 4, torsoY + 1, 3, 3, '#0f172a');
+      pc.rect(cx + 2, torsoY + 1, 3, 3, '#0f172a');
+      pc.rect(cx - 1, torsoY + 2, 3, 2, '#334155');
+      break;
+    case 'bowtie_purple':
+      pc.rect(cx - 4, torsoY + 1, 3, 3, '#7e22ce');
+      pc.rect(cx + 2, torsoY + 1, 3, 3, '#7e22ce');
+      pc.rect(cx - 1, torsoY + 2, 3, 2, '#c084fc');
+      break;
+    case 'scarf':
+      pc.rect(cx - 9, torsoY, 19, 4, '#e11d48');
+      pc.rect(cx - 8, torsoY + 4, 4, 7, '#be123c');
+      break;
+    case 'rope_belt':
+      pc.rect(cx - 9, torsoY + 12, 19, 3, '#a16207');
+      pc.rect(cx + 2, torsoY + 15, 2, 6, '#ca8a04');
+      break;
+    case 'energy_collar':
+      pc.rect(cx - 8, torsoY, 17, 2, visor.glow);
+      pc.rect(cx - 4, torsoY, 9, 1, '#ffffff');
+      break;
+    default:
+      break;
+  }
+}
+
 function drawHelmetAccessory(
   pc: PixelCanvas,
   helmet: string,
@@ -170,12 +322,7 @@ function drawHelmetAccessory(
     case 'antenna': {
       pc.rect(hx - 6, hy - 7, 2, 7, '#64748b');
       pc.px(hx - 5, hy - 8, '#cbd5e1');
-      const blink = frame % 2 === 0 ? visor.glow : visor.core;
-      pc.rect(hx - 6, hy - 10, 3, 3, blink);
-      if (frame % 4 === 0) {
-        pc.px(hx - 8, hy - 11, visor.glow);
-        pc.px(hx - 2, hy - 11, visor.glow);
-      }
+      pc.rect(hx - 6, hy - 10, 3, 3, frame % 2 === 0 ? visor.glow : visor.core);
       break;
     }
     case 'commander': {
@@ -211,27 +358,133 @@ function drawHelmetAccessory(
       pc.roundedRect(dx, by, 7, 5, 2, '#cbd5e1');
       pc.rect(dx + 1, by + 1, 5, 2, suit.primary);
       pc.rect(dx + 4, by + 2, 2, 2, visor.glow);
-      pc.px(dx + 1, by + 5, frame % 2 === 0 ? '#38bdf8' : '#ffffff');
-      pc.px(dx + 5, by + 5, frame % 2 === 1 ? '#38bdf8' : '#ffffff');
       break;
     }
     case 'horns': {
       pc.line(hx - 7, hy + 1, hx - 11, hy - 6, '#e2e8f0');
-      pc.line(hx - 6, hy + 1, hx - 10, hy - 5, '#94a3b8');
       pc.line(hx + 7, hy + 1, hx + 11, hy - 6, '#e2e8f0');
-      pc.line(hx + 6, hy + 1, hx + 10, hy - 5, '#94a3b8');
       break;
     }
     case 'crystal': {
       pc.rect(hx, hy - 8, 4, 7, '#ff2a6d');
       pc.rect(hx + 1, hy - 10, 2, 3, frame % 2 === 0 ? '#ff8fab' : '#ffffff');
-      pc.px(hx + 1, hy - 7, '#ffffff');
       break;
     }
     case 'captain': {
       pc.rect(hx - 8, hy - 2, 18, 3, '#0f172a');
       pc.roundedRect(hx - 7, hy - 7, 15, 6, 2, '#f8fafc');
       pc.rect(hx - 1, hy - 5, 4, 2, '#fbbf24');
+      break;
+    }
+    case 'guard_cap': {
+      pc.rect(hx - 8, hy - 2, 19, 3, '#0f172a');
+      pc.roundedRect(hx - 7, hy - 7, 16, 6, 2, '#3b1566');
+      pc.rect(hx + 1, hy - 5, 4, 3, '#facc15');
+      break;
+    }
+    case 'spring_mech': {
+      // Asymmetric rabbit-mech ears + golden mask + emerald cyber eyes + closed dark smile line!
+      pc.roundedRect(hx - 7, hy - 12, 4, 12, 1, '#c7a03c');
+      pc.rect(hx - 6, hy - 10, 2, 8, '#8c6b1c');
+      // Bent right ear
+      pc.roundedRect(hx + 4, hy - 9, 4, 9, 1, '#c7a03c');
+      pc.roundedRect(hx + 7, hy - 10, 4, 4, 1, '#a67f26');
+      // Mask faceplate over visor
+      pc.roundedRect(hx - 8, hy + 1, 18, 15, 4, '#d9b44a');
+      pc.rect(hx - 5, hy + 5, 5, 4, '#090d14');
+      pc.rect(hx + 3, hy + 5, 5, 4, '#090d14');
+      pc.rect(hx - 3, hy + 6, 2, 2, '#22c55e');
+      pc.rect(hx + 5, hy + 6, 2, 2, '#22c55e');
+      // Snout & dark closed smile (no teeth!)
+      pc.roundedRect(hx - 4, hy + 10, 10, 5, 2, '#f0d67a');
+      pc.rect(hx, hy + 10, 3, 2, '#1e293b');
+      pc.line(hx - 3, hy + 13, hx + 5, hy + 13, '#2e2109');
+      break;
+    }
+    case 'ghost_mask': {
+      // Black hood + iconic elongated white ghost mask
+      pc.roundedRect(hx - 10, hy - 2, 22, 19, 6, '#11131a');
+      pc.roundedRect(hx - 6, hy + 2, 14, 14, 5, '#f8fafc');
+      pc.rect(hx - 4, hy + 5, 4, 3, '#05070f');
+      pc.rect(hx + 3, hy + 5, 4, 3, '#05070f');
+      pc.roundedRect(hx, hy + 10, 4, 5, 2, '#05070f');
+      break;
+    }
+    case 'fredbear':
+    case 'freddy': {
+      const isGold = helmet === 'fredbear';
+      const fur = isGold ? '#d4a634' : '#7a4b2a';
+      const muzzle = isGold ? '#f0cf6e' : '#a86f46';
+      const hatCol = isGold ? '#7e22ce' : '#11131a';
+      const bandCol = isGold ? '#c084fc' : '#475569';
+      // Bear ears
+      pc.ellipse(hx - 8, hy + 1, 3.2, 3.2, fur);
+      pc.ellipse(hx + 9, hy + 1, 3.2, 3.2, fur);
+      // Top hat
+      pc.rect(hx - 5, hy - 3, 12, 2, hatCol);
+      pc.rect(hx - 3, hy - 9, 8, 6, hatCol);
+      pc.rect(hx - 3, hy - 4, 8, 1, bandCol);
+      // Bear face over visor
+      pc.roundedRect(hx - 8, hy + 2, 18, 14, 4, fur);
+      pc.rect(hx - 4, hy + 5, 3, 3, '#090d14');
+      pc.rect(hx + 4, hy + 5, 3, 3, '#090d14');
+      pc.px(hx - 3, hy + 6, isGold ? '#22c55e' : '#38bdf8');
+      pc.px(hx + 5, hy + 6, isGold ? '#22c55e' : '#38bdf8');
+      pc.roundedRect(hx - 4, hy + 9, 10, 6, 2, muzzle);
+      pc.rect(hx, hy + 9, 3, 2, '#090d14');
+      break;
+    }
+    case 'oni': {
+      pc.roundedRect(hx - 8, hy + 2, 18, 14, 4, '#991b1b');
+      pc.line(hx - 6, hy + 1, hx - 11, hy - 7, '#f8fafc');
+      pc.line(hx + 7, hy + 1, hx + 12, hy - 7, '#f8fafc');
+      pc.rect(hx - 4, hy + 6, 4, 2, '#fbbf24');
+      pc.rect(hx + 3, hy + 6, 4, 2, '#fbbf24');
+      pc.rect(hx - 3, hy + 11, 8, 2, '#fef2f2');
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function drawHandProp(pc: PixelCanvas, hand: string, ax: number, ay: number, frame: number): void {
+  switch (hand) {
+    case 'plasma_axe': {
+      // Wooden/tactical handle + gold/crimson axe head with gleaming silver edge!
+      pc.line(ax - 1, ay + 6, ax + 5, ay - 9, '#78350f');
+      pc.px(ax - 1, ay + 7, '#d97706');
+      pc.roundedRect(ax + 2, ay - 10, 6, 7, 2, '#ef4444');
+      pc.rect(ax + 3, ay - 9, 3, 5, '#fbbf24');
+      pc.line(ax + 8, ay - 10, ax + 8, ay - 4, frame % 2 === 0 ? '#ffffff' : '#cbd5e1');
+      break;
+    }
+    case 'void_blade': {
+      pc.rect(ax, ay + 2, 2, 4, '#1e293b');
+      pc.line(ax + 1, ay + 1, ax + 5, ay - 8, '#e2e8f0');
+      pc.px(ax + 5, ay - 8, '#ffffff');
+      break;
+    }
+    case 'mic': {
+      pc.rect(ax, ay - 2, 2, 7, '#334155');
+      pc.ellipse(ax + 1, ay - 4, 2.6, 2.6, '#cbd5e1');
+      pc.px(ax + 1, ay - 5, '#ffffff');
+      break;
+    }
+    case 'scanner': {
+      pc.roundedRect(ax - 1, ay - 2, 6, 7, 1, '#1e293b');
+      pc.rect(ax, ay - 1, 4, 3, frame % 2 === 0 ? '#38ef7d' : '#86efac');
+      break;
+    }
+    case 'torch': {
+      pc.rect(ax, ay, 6, 3, '#334155');
+      pc.rect(ax + 6, ay - 1, 3, 5, '#fde047');
+      break;
+    }
+    case 'eclipse_cube': {
+      const hover = frame % 2 === 0 ? -1 : 1;
+      pc.roundedRect(ax, ay - 6 + hover, 6, 6, 1, '#ff2a6d');
+      pc.rect(ax + 2, ay - 4 + hover, 2, 2, '#ffffff');
       break;
     }
     default:
@@ -242,7 +495,7 @@ function drawHelmetAccessory(
 function drawOperativeFrame(
   suit: SuitColorDef,
   visor: VisorColorDef,
-  helmet: string,
+  look: SuitLook,
   pose: PoseParams,
   frameIdx: number,
 ): HTMLCanvasElement {
@@ -250,20 +503,10 @@ function drawOperativeFrame(
   const cx = 24 + (pose.shiftX ?? 0);
   const baseTop = 16 + pose.bobY + (pose.crouch ?? 0);
 
-  // 1. EVA Oxygen Backpack + Thruster flame on sprint/dance
-  const bpX = cx - 14;
-  const bpY = baseTop + 13;
-  pc.roundedRect(bpX, bpY, 8, 18, 2, suit.deep);
-  pc.roundedRect(bpX + 1, bpY + 1, 6, 15, 2, suit.shadow);
-  pc.rect(bpX + 2, bpY + 3, 3, 4, '#1e293b');
-  pc.rect(bpX + 2, bpY + 4, 2, 2, pose.ledOn ? visor.glow : visor.dark);
-  pc.rect(bpX + 2, bpY + 10, 3, 5, '#475569');
-  if (pose.thrusterFlame) {
-    pc.rect(bpX + 2, bpY + 18, 3, 3, '#38bdf8');
-    pc.px(bpX + 3, bpY + 21, '#e0f2fe');
-  }
+  // 1. Back / Backpack / Cloak / Wings
+  drawBackLayer(pc, look.back, cx, baseTop, suit, visor, pose, frameIdx);
 
-  // 2. Legs & Armored Boots
+  // 2. Legs & Boots
   if (pose.ghostFrame === undefined) {
     const llx = cx - 7 + pose.leftLegX;
     const lly = baseTop + 30 + pose.leftLegY;
@@ -285,17 +528,21 @@ function drawOperativeFrame(
     pc.ellipse(cx - wave, baseTop + 42, 3.5, 3, visor.glow);
   }
 
-  // 3. Armored Torso
+  // 3. Armored Torso + Pattern + Neck Accessory
   const torsoY = baseTop + 14;
   pc.roundedRect(cx - 9, torsoY, 19, 18, 4, suit.shadow);
   pc.roundedRect(cx - 8, torsoY + 1, 16, 15, 3, suit.primary);
   pc.roundedRect(cx - 6, torsoY + 2, 11, 8, 2, suit.highlight);
+  drawTorsoPattern(pc, look.pattern, cx, torsoY, suit, visor, frameIdx);
   pc.rect(cx - 8, torsoY + 13, 17, 3, '#1e293b');
   pc.rect(cx - 1, torsoY + 13, 4, 3, '#94a3b8');
-  pc.rect(cx + 1, torsoY + 5, 5, 4, '#0f172a');
-  pc.rect(cx + 2, torsoY + 6, 3, 2, visor.glow);
+  if (look.neck === 'none') {
+    pc.rect(cx + 1, torsoY + 5, 5, 4, '#0f172a');
+    pc.rect(cx + 2, torsoY + 6, 3, 2, visor.glow);
+  }
+  drawNeckLayer(pc, look.neck, cx, torsoY, visor);
 
-  // 4. Right / Back Arm
+  // 4. Right / Back Arm (+ Hand Prop!)
   const raY = torsoY + 3 + pose.rightArmY;
   if (pose.scanning) {
     pc.roundedRect(cx + 7, torsoY + 2, 8, 5, 2, suit.primary);
@@ -310,9 +557,10 @@ function drawOperativeFrame(
   } else {
     pc.roundedRect(cx + 8, raY, 5, 11, 2, suit.shadow);
     pc.rect(cx + 9, raY + 8, 4, 3, '#1e293b');
+    drawHandProp(pc, look.hand, cx + 11, raY + 7, frameIdx);
   }
 
-  // 5. Helmet Dome + Animated Visor Reflection Sweep
+  // 5. Helmet Dome + Visor / Eye Style
   const headY = baseTop - 2;
   pc.roundedRect(cx - 10, headY, 21, 18, 6, suit.shadow);
   pc.roundedRect(cx - 9, headY + 1, 18, 15, 5, suit.primary);
@@ -320,11 +568,19 @@ function drawOperativeFrame(
   pc.rect(cx - 5, headY + 2, 5, 2, suit.trim);
 
   pc.roundedRect(cx - 3, headY + 5, 14, 9, 3, '#0b101d');
-  pc.roundedRect(cx - 2, headY + 6, 12, 7, 2, visor.dark);
-  pc.roundedRect(cx - 1, headY + 6, 10, 5, 2, visor.glow);
-  pc.rect(cx, headY + 7, 4, 2, visor.core);
-  if (pose.visorSweep !== undefined && pose.visorSweep >= 0 && pose.visorSweep <= 8) {
-    pc.line(cx - 1 + pose.visorSweep, headY + 6, cx - 2 + pose.visorSweep, headY + 11, '#ffffff');
+  if (visor.eyeStyle === 'animatronic' || visor.eyeStyle === 'void_eyes') {
+    pc.roundedRect(cx - 2, headY + 6, 12, 7, 2, '#070910');
+    pc.rect(cx, headY + 8, 3, 3, visor.glow);
+    pc.rect(cx + 6, headY + 8, 3, 3, visor.glow);
+    pc.px(cx + 1, headY + 8, '#ffffff');
+    pc.px(cx + 7, headY + 8, '#ffffff');
+  } else {
+    pc.roundedRect(cx - 2, headY + 6, 12, 7, 2, visor.dark);
+    pc.roundedRect(cx - 1, headY + 6, 10, 5, 2, visor.glow);
+    pc.rect(cx, headY + 7, 4, 2, visor.core);
+    if (pose.visorSweep !== undefined && pose.visorSweep >= 0 && pose.visorSweep <= 8) {
+      pc.line(cx - 1 + pose.visorSweep, headY + 6, cx - 2 + pose.visorSweep, headY + 11, '#ffffff');
+    }
   }
 
   // 6. Left / Foreground Arm
@@ -338,8 +594,8 @@ function drawOperativeFrame(
     pc.rect(cx - 11, laY + 8, 5, 3, '#1e293b');
   }
 
-  // 7. Helmet Accessory
-  drawHelmetAccessory(pc, helmet, cx, headY, frameIdx, suit, visor);
+  // 7. Helmet / Collab Mask Layer
+  drawHelmetAccessory(pc, look.helmet, cx, headY, frameIdx, suit, visor);
 
   pc.applyOutline(OUTLINE);
 
@@ -362,7 +618,6 @@ function drawOperativeFrame(
 
 function drawDeathCollapseFrame(suit: SuitColorDef, visor: VisorColorDef, frameIdx: number): HTMLCanvasElement {
   const pc = new PixelCanvas(64, 52);
-  // Frame 0..5: standing shock -> visor crack -> tendrils -> fall -> slump into corpse
   if (frameIdx === 0) {
     pc.roundedRect(22, 10, 20, 18, 5, suit.primary);
     pc.roundedRect(24, 28, 16, 16, 3, suit.shadow);
@@ -380,7 +635,6 @@ function drawDeathCollapseFrame(suit: SuitColorDef, visor: VisorColorDef, frameI
     pc.px(30, 20, '#fda4af');
     pc.px(46, 17, '#ff2a6d');
   } else {
-    // Fallen corpse pose with sparking visor & pulsing SOS beacon
     pc.ellipse(32, 38, 22, 7, 'rgba(4,6,14,0.55)');
     pc.roundedRect(10, 29, 14, 6, 2, suit.shadow);
     pc.roundedRect(12, 34, 14, 6, 2, suit.primary);
@@ -413,7 +667,6 @@ function drawParasiteFrame(suit: SuitColorDef, frameIdx: number, lunging = false
   const sway = Math.round(Math.sin((frameIdx / 4) * Math.PI) * 4);
   const sway2 = Math.round(Math.cos((frameIdx / 4) * Math.PI) * 3);
 
-  // 4 Writhing bioluminescent cosmic tendrils
   pc.line(cx - 8, top + 24, cx - 22, top + 11 + sway, '#7b2cbf');
   pc.line(cx - 8, top + 25, cx - 21, top + 12 + sway, '#ff2a6d');
   pc.line(cx - 7, top + 31, cx - 24, top + 29 - sway2, '#5a189a');
@@ -427,12 +680,10 @@ function drawParasiteFrame(suit: SuitColorDef, frameIdx: number, lunging = false
     pc.line(cx + 6, top + 29, cx + reach - 2, top + 28, '#c084fc');
   }
 
-  // Legs
   const stride = Math.round(Math.sin((frameIdx / 4) * Math.PI) * 3);
   pc.roundedRect(cx - 8 - stride, top + 36, 7, 12, 2, suit.deep);
   pc.roundedRect(cx + 2 + stride, top + 36, 7, 12, 2, suit.shadow);
 
-  // Split Suit Torso + Snapping Cosmic Maw
   pc.roundedRect(cx - 11, top + 18, 22, 20, 4, suit.shadow);
   pc.roundedRect(cx - 7, top + 20, 15, 14, 3, '#240046');
   const mawOpen = lunging || frameIdx % 4 >= 2 ? 6 : 4;
@@ -442,7 +693,6 @@ function drawParasiteFrame(suit: SuitColorDef, frameIdx: number, lunging = false
     pc.px(cx + 4, y + 1, '#ffe5ec');
   }
 
-  // Shattered Helmet + Pulsing Multi-Eyes
   pc.roundedRect(cx - 11, top, 22, 19, 6, suit.primary);
   pc.roundedRect(cx - 4, top + 4, 14, 11, 3, '#10002b');
   pc.rect(cx - 2, top + 7, 3, 2, frameIdx % 2 === 0 ? '#ff2a6d' : '#ff8fab');
@@ -450,7 +700,6 @@ function drawParasiteFrame(suit: SuitColorDef, frameIdx: number, lunging = false
   pc.rect(cx + 2, top + 11, 3, 2, '#ff2a6d');
   pc.px(cx + 5, top + 7, '#ffffff');
 
-  // Biomechanical Claws
   pc.roundedRect(cx - 14, top + 21, 5, 12, 2, '#3c096c');
   pc.roundedRect(cx + 10, top + 20, 6, 12, 2, '#ff2a6d');
 
@@ -473,9 +722,8 @@ function registerCanvasTexture(scene: Phaser.Scene, key: string, canvas: HTMLCan
   tex?.setFilter(Phaser.Textures.FilterMode.NEAREST);
 }
 
-/** Generates ALL rich HD 2.5D pixel-art animation sets for a given SuitLook. */
 export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): string {
-  const baseKey = `op_${look.suit}_${look.visor}_${look.helmet}`;
+  const baseKey = `op_${look.suit}_${look.pattern}_${look.visor}_${look.helmet}_${look.neck}_${look.hand}_${look.back}`;
   if (scene.textures.exists(`${baseKey}_idle_0`)) {
     return baseKey;
   }
@@ -483,13 +731,12 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
   const suit = getSuitColor(look.suit);
   const visor = getVisorColor(look.visor);
 
-  // 1. Idle (8 frames — smooth breathing + visor reflection sweep)
   for (let i = 0; i < 8; i++) {
     const bobY = i >= 3 && i <= 5 ? 1 : 0;
     const c = drawOperativeFrame(
       suit,
       visor,
-      look.helmet,
+      look,
       {
         bobY,
         leftLegX: 0,
@@ -506,14 +753,13 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_idle_${i}`, c);
   }
 
-  // 2. Walk / Run (8 frames — stride + thruster micro-sparks)
   for (let i = 0; i < 8; i++) {
     const [llx, lly] = WALK_LEG_L[i]!;
     const [rlx, rly] = WALK_LEG_R[i]!;
     const c = drawOperativeFrame(
       suit,
       visor,
-      look.helmet,
+      look,
       {
         bobY: WALK_BOB[i]!,
         leftLegX: llx,
@@ -530,12 +776,11 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_walk_${i}`, c);
   }
 
-  // 3. Holographic Scan / Task (6 frames)
   for (let i = 0; i < 6; i++) {
     const c = drawOperativeFrame(
       suit,
       visor,
-      look.helmet,
+      look,
       {
         bobY: i % 2 === 0 ? 0 : 1,
         leftLegX: 0,
@@ -552,12 +797,11 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_scan_${i}`, c);
   }
 
-  // 4. Emote: Wave (6 frames)
   for (let i = 0; i < 6; i++) {
     const c = drawOperativeFrame(
       suit,
       visor,
-      look.helmet,
+      look,
       {
         bobY: i % 2 === 0 ? -1 : 0,
         leftLegX: 0,
@@ -574,14 +818,13 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_wave_${i}`, c);
   }
 
-  // 5. Emote: Zero-G Dance (6 frames)
   for (let i = 0; i < 6; i++) {
     const bounce = i % 2 === 0 ? -3 : 1;
     const shift = i < 3 ? -2 : 2;
     const c = drawOperativeFrame(
       suit,
       visor,
-      look.helmet,
+      look,
       {
         bobY: bounce,
         shiftX: shift,
@@ -602,12 +845,11 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_dance_${i}`, c);
   }
 
-  // 6. Ghost (6 frames)
   for (let i = 0; i < 6; i++) {
     const c = drawOperativeFrame(
       suit,
       visor,
-      look.helmet,
+      look,
       {
         bobY: Math.round(Math.sin((i / 3) * Math.PI) * 1.5),
         leftLegX: 0,
@@ -624,7 +866,6 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_ghost_${i}`, c);
   }
 
-  // 7. Death Collapse (6 frames) & Sparking Corpse Loop (4 frames)
   for (let i = 0; i < 6; i++) {
     registerCanvasTexture(scene, `${baseKey}_death_${i}`, drawDeathCollapseFrame(suit, visor, i));
   }
@@ -632,7 +873,6 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
     registerCanvasTexture(scene, `${baseKey}_corpse_${i}`, drawDeathCollapseFrame(suit, visor, 3 + (i % 2)));
   }
 
-  // 8. Mutated Parasite Idle/Prowl (8 frames) & Lunge Attack (6 frames)
   for (let i = 0; i < 8; i++) {
     registerCanvasTexture(scene, `${baseKey}_parasite_${i}`, drawParasiteFrame(suit, i, false));
   }
@@ -669,7 +909,6 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
   return baseKey;
 }
 
-/** Shared crisp world & particle pixel textures. */
 export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
   if (scene.textures.exists('fx_pixel')) return;
 
@@ -688,7 +927,6 @@ export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
   bub.px(3, 2, '#cffafe');
   registerCanvasTexture(scene, 'fx_bubble', bub.canvas);
 
-  // Vent Grate (closed & open)
   for (const open of [false, true]) {
     const vc = new PixelCanvas(40, 28);
     vc.roundedRect(2, 4, 36, 22, 3, '#1e293b');
@@ -711,7 +949,6 @@ export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
     registerCanvasTexture(scene, open ? 'prop_vent_open' : 'prop_vent_closed', vc.canvas);
   }
 
-  // Security Camera (idle & active)
   for (const active of [false, true]) {
     const cc = new PixelCanvas(24, 20);
     cc.rect(2, 8, 6, 4, '#334155');
