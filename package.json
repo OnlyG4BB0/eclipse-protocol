@@ -1,0 +1,23 @@
+{
+  "name": "eclipse-protocol",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ECLIPSE PROTOCOL — Gioco 2D multiplayer P2P e singleplayer di deduzione sociale sci-fi / cosmic horror in Pixel Art HD 2.5D",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "~5.7.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.5"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.4",
+    "phaser": "^3.88.2"
+  }
+}

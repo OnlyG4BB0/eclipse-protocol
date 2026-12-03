@@ -1,0 +1,18 @@
+{
+  "name": "ECLIPSE PROTOCOL",
+  "short_name": "Eclipse",
+  "description": "Deduzione sociale sci-fi / cosmic horror in Pixel Art HD 2.5D",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#060812",
+  "theme_color": "#060812",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

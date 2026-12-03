@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#060812" />
+    <meta
+      name="description"
+      content="ECLIPSE PROTOCOL — Gioco 2D multiplayer P2P e singleplayer di deduzione sociale sci-fi e cosmic horror in Pixel Art HD 2.5D."
+    />
+    <title>ECLIPSE PROTOCOL</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg-void: #05070f;
+        --cyan: #00f5d4;
+        --crimson: #ff2a6d;
+        --violet: #7b2cbf;
+        --panel: rgba(11, 16, 30, 0.92);
+        --text: #e2ecf8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-void);
+        color: var(--text);
+        font-family: 'Rajdhani', system-ui, sans-serif;
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #game-root {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background:
+          radial-gradient(circle at 50% 38%, rgba(123, 44, 191, 0.16) 0%, transparent 55%),
+          radial-gradient(circle at 20% 80%, rgba(0, 245, 212, 0.08) 0%, transparent 45%),
+          #05070f;
+      }
+      #game-root canvas {
+        outline: none;
+        touch-action: none;
+      }
+      /* HTML overlay container for crisp chat/code inputs when needed */
+      #ui-overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 50;
+      }
+      #ui-overlay .interactive {
+        pointer-events: auto;
+      }
+      input.eclipse-input {
+        pointer-events: auto;
+        touch-action: manipulation;
+        -webkit-user-select: text;
+        user-select: text;
+        font-family: 'JetBrains Mono', monospace;
+        background: rgba(8, 13, 26, 0.94);
+        border: 1.5px solid rgba(0, 245, 212, 0.45);
+        color: #e8f3ff;
+        border-radius: 6px;
+        padding: 8px 12px;
+        outline: none;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+      input.eclipse-input:focus {
+        border-color: #00f5d4;
+        box-shadow: 0 0 14px rgba(0, 245, 212, 0.3);
+      }
+      /* Font preloader so Phaser text renders with web fonts immediately */
+      .font-preload {
+        position: absolute;
+        left: -9999px;
+        top: -9999px;
+        opacity: 0;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="font-preload" aria-hidden="true">
+      <span style="font-family: 'Orbitron'; font-weight: 800">ECLIPSE</span>
+      <span style="font-family: 'Silkscreen'; font-weight: 700">PROTOCOL</span>
+      <span style="font-family: 'Rajdhani'; font-weight: 700">OPERATIVO</span>
+      <span style="font-family: 'JetBrains Mono'; font-weight: 700">012345</span>
+    </div>
+    <div id="game-root"></div>
+    <div id="ui-overlay"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

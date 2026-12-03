@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" shape-rendering="crispEdges">
+  <defs>
+    <radialGradient id="corona" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#ff2a6d"/>
+      <stop offset="55%" stop-color="#7b2cbf"/>
+      <stop offset="100%" stop-color="#070812"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#070812"/>
+  <circle cx="64" cy="54" r="42" fill="url(#corona)" opacity="0.85"/>
+  <circle cx="64" cy="54" r="31" fill="#090b16" stroke="#ff3864" stroke-width="3"/>
+  <!-- Operative Helmet Pixel Silhouette -->
+  <rect x="40" y="42" width="48" height="52" fill="#1b263b"/>
+  <rect x="36" y="48" width="56" height="40" fill="#253652"/>
+  <rect x="42" y="38" width="44" height="8" fill="#3a506b"/>
+  <!-- Glowing Cyan Visor -->
+  <rect x="44" y="52" width="40" height="20" fill="#00f5d4"/>
+  <rect x="48" y="55" width="20" height="6" fill="#befcfb"/>
+  <rect x="44" y="68" width="40" height="4" fill="#00a896"/>
+  <!-- Crimson Eclipse Crack -->
+  <rect x="70" y="50" width="4" height="10" fill="#ff2a6d"/>
+  <rect x="74" y="58" width="4" height="12" fill="#ff2a6d"/>
+  <rect x="66" y="64" width="6" height="8" fill="#ff2a6d"/>
+  <!-- Suit Shoulders -->
+  <rect x="28" y="92" width="72" height="22" fill="#1b263b"/>
+  <rect x="34" y="96" width="60" height="14" fill="#2c3e5a"/>
+  <rect x="56" y="98" width="16" height="8" fill="#ff2a6d"/>
+</svg>
