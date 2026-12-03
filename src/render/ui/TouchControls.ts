@@ -1,32 +1,42 @@
 import Phaser from 'phaser';
 import { loadPrefs } from '../../config';
+import { isTouchDevice } from '../viewport';
 
 export class TouchControls {
   private readonly scene: Phaser.Scene;
   private readonly base: Phaser.GameObjects.Arc;
+  private readonly innerRing: Phaser.GameObjects.Arc;
   private readonly thumb: Phaser.GameObjects.Arc;
   private pointerId: number | null = null;
-  private originX = 115;
+  private originX = 185;
   private originY = 0;
-  private readonly maxRadius = 48;
+  private readonly maxRadius = 86;
   dx = 0;
   dy = 0;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
-    const isTouch = scene.sys.game.device.input.touch;
+    const isTouch = isTouchDevice() || scene.sys.game.device.input.touch;
     const scale = loadPrefs().touchScale;
-    this.originY = scene.scale.height - 110;
+    this.originY = scene.scale.height - 175;
 
     this.base = scene.add
-      .circle(this.originX, this.originY, this.maxRadius * scale, 0x0b1326, 0.48)
-      .setStrokeStyle(2, 0x00f5d4, 0.55)
+      .circle(this.originX, this.originY, this.maxRadius * scale, 0x091122, 0.52)
+      .setStrokeStyle(3, 0x00f5d4, 0.65)
+      .setScrollFactor(0)
+      .setDepth(1900)
+      .setVisible(isTouch);
+
+    this.innerRing = scene.add
+      .circle(this.originX, this.originY, this.maxRadius * 0.48 * scale, 0x00f5d4, 0.08)
+      .setStrokeStyle(2, 0x00f5d4, 0.25)
       .setScrollFactor(0)
       .setDepth(1900)
       .setVisible(isTouch);
 
     this.thumb = scene.add
-      .circle(this.originX, this.originY, 21 * scale, 0x00f5d4, 0.72)
+      .circle(this.originX, this.originY, 36 * scale, 0x00f5d4, 0.78)
+      .setStrokeStyle(3, 0xffffff, 0.85)
       .setScrollFactor(0)
       .setDepth(1901)
       .setVisible(isTouch);
@@ -41,11 +51,12 @@ export class TouchControls {
 
   private onDown(p: Phaser.Input.Pointer): void {
     if (this.pointerId !== null) return;
-    if (p.x > this.scene.scale.width * 0.45 || p.y < this.scene.scale.height * 0.35) return;
+    if (p.x > this.scene.scale.width * 0.42 || p.y < this.scene.scale.height * 0.34) return;
     this.pointerId = p.id;
     this.originX = p.x;
     this.originY = p.y;
     this.base.setPosition(p.x, p.y).setVisible(true);
+    this.innerRing.setPosition(p.x, p.y).setVisible(true);
     this.thumb.setPosition(p.x, p.y).setVisible(true);
     this.dx = 0;
     this.dy = 0;
@@ -59,7 +70,7 @@ export class TouchControls {
     const clamped = Math.min(dist, this.maxRadius);
     const ang = Math.atan2(vy, vx);
     this.thumb.setPosition(this.originX + Math.cos(ang) * clamped, this.originY + Math.sin(ang) * clamped);
-    if (dist > 6) {
+    if (dist > 10) {
       this.dx = (vx / dist) * (clamped / this.maxRadius);
       this.dy = (vy / dist) * (clamped / this.maxRadius);
     } else {
@@ -73,19 +84,11 @@ export class TouchControls {
     this.pointerId = null;
     this.dx = 0;
     this.dy = 0;
-    this.originX = 115;
-    this.originY = this.scene.scale.height - 110;
+    this.originX = 185;
+    this.originY = this.scene.scale.height - 175;
     this.base.setPosition(this.originX, this.originY);
+    this.innerRing.setPosition(this.originX, this.originY);
     this.thumb.setPosition(this.originX, this.originY);
-  }
-
-  resize(w: number, h: number): void {
-    void w;
-    if (this.pointerId === null) {
-      this.originY = h - 110;
-      this.base.setPosition(this.originX, this.originY);
-      this.thumb.setPosition(this.originX, this.originY);
-    }
   }
 
   destroy(): void {
@@ -94,6 +97,7 @@ export class TouchControls {
     this.scene.input.off('pointerup', this.onUp, this);
     this.scene.input.off('pointerupoutside', this.onUp, this);
     this.base.destroy();
+    this.innerRing.destroy();
     this.thumb.destroy();
   }
 }

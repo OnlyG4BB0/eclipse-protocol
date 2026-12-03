@@ -21,6 +21,8 @@ export type SuitLook = {
 
 export type KillStyleId = 'tendrils' | 'visor_shatter' | 'void_rift';
 
+export type EmoteId = 'wave' | 'alert' | 'dance' | 'scan';
+
 export type TaskKind =
   | 'wires'
   | 'oscilloscope'

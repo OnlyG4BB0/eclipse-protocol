@@ -23,7 +23,6 @@ export class SabotageModal {
     }
   }
 
-  /** Tactical Sabotage & Door Seal Menu for Eclipse Team. */
   openTriggerMenu(
     mapId: MapId,
     sabotageCooldown: number,
@@ -38,23 +37,24 @@ export class SabotageModal {
     const root = this.scene.add.container(0, 0).setScrollFactor(0).setDepth(2250);
     this.root = root;
 
-    const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x04020a, 0.76).setInteractive();
+    const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x04020a, 0.78).setInteractive();
     backdrop.on('pointerdown', () => this.close());
 
-    const mw = Math.min(620, w - 36);
-    const mh = Math.min(410, h - 36);
+    const mw = 1040;
+    const mh = 680;
     const mx = w / 2 - mw / 2;
     const my = h / 2 - mh / 2;
 
     const panel = this.scene.add.graphics();
-    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCrimson, 0.97);
+    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCrimson, 0.98);
     const blocker = this.scene.add.rectangle(w / 2, h / 2, mw, mh, 0, 0).setInteractive();
 
-    const title = this.scene.add.text(mx + 22, my + 18, 'RETE DI SABOTAGGIO // PROTOCOLLO ECLISSI', {
+    const title = this.scene.add.text(mx + 36, my + 28, 'RETE DI SABOTAGGIO // PROTOCOLLO ECLISSI', {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '18px',
-      fontStyle: '800',
+      fontSize: '28px',
+      fontStyle: '900',
       color: UITheme.crimson,
+      resolution: 2,
     });
 
     const cdStatus =
@@ -64,20 +64,21 @@ export class SabotageModal {
           ? `RICARICA SABOTAGGIO SISTEMI: ${Math.ceil(sabotageCooldown)}s`
           : 'SISTEMI VULNERABILI — SELEZIONA BERSAGLIO';
 
-    const sub = this.scene.add.text(mx + 22, my + 44, cdStatus, {
+    const sub = this.scene.add.text(mx + 36, my + 70, cdStatus, {
       fontFamily: UITheme.fontMono,
-      fontSize: '13px',
+      fontSize: '20px',
       color: sabotageCooldown > 0 || activeSabotage ? UITheme.amber : '#38ef7d',
+      resolution: 2,
     });
 
     const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 42,
-      y: my + 30,
-      w: 56,
-      h: 34,
+      x: mx + mw - 72,
+      y: my + 50,
+      w: 96,
+      h: 54,
       label: 'ESC',
       accent: UITheme.borderCrimson,
-      fontSize: 12,
+      fontSize: 18,
       onClick: () => this.close(),
     });
 
@@ -92,13 +93,13 @@ export class SabotageModal {
     sabOptions.forEach((opt, i) => {
       const btn = createSciFiButton(this.scene, {
         x: mx + mw / 2,
-        y: my + 105 + i * 60,
-        w: mw - 48,
-        h: 50,
+        y: my + 170 + i * 102,
+        w: mw - 76,
+        h: 84,
         label: opt.name,
         sublabel: opt.desc,
         accent: UITheme.borderCrimson,
-        fontSize: 14,
+        fontSize: 22,
         onClick: () => {
           if (activeSabotage || sabotageCooldown > 0) {
             SoundEngine.playSfx('task_fail');
@@ -112,27 +113,27 @@ export class SabotageModal {
       root.add(btn);
     });
 
-    // Door sealing buttons
     const doorRoomIds = [...new Set(map.doors.map((d) => d.roomId))];
-    const doorLbl = this.scene.add.text(mx + 24, my + 286, 'SIGILLA PARATIE STAGNE (10 SECONDI):', {
+    const doorLbl = this.scene.add.text(mx + 38, my + 485, 'SIGILLA PARATIE STAGNE (10 SECONDI):', {
       fontFamily: UITheme.fontMono,
-      fontSize: '12px',
+      fontSize: '19px',
       fontStyle: '700',
       color: UITheme.textMuted,
+      resolution: 2,
     });
     root.add(doorLbl);
 
-    const colW = (mw - 48) / Math.max(1, doorRoomIds.length);
+    const colW = (mw - 76) / Math.max(1, doorRoomIds.length);
     doorRoomIds.forEach((rid, idx) => {
       const rm = map.rooms.find((r) => r.id === rid);
       const b = createSciFiButton(this.scene, {
-        x: mx + 24 + colW * (idx + 0.5),
-        y: my + 340,
-        w: colW - 10,
-        h: 44,
+        x: mx + 38 + colW * (idx + 0.5),
+        y: my + 575,
+        w: colW - 16,
+        h: 72,
         label: (rm?.name ?? rid).slice(0, 14).toUpperCase(),
         accent: UITheme.borderViolet,
-        fontSize: 11,
+        fontSize: 17,
         onClick: () => {
           SoundEngine.playSfx('door_slam');
           onCloseDoors(rid);
@@ -143,18 +144,17 @@ export class SabotageModal {
     });
   }
 
-  /** Interactive Sabotage Repair Console for Crewmates (or bluffing Parasites!). */
   openRepairConsole(kind: SabotageKind, onFixed: () => void): void {
     this.close();
     const { width: w, height: h } = this.scene.scale;
     const root = this.scene.add.container(0, 0).setScrollFactor(0).setDepth(2250);
     this.root = root;
 
-    const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x03050c, 0.78).setInteractive();
+    const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x03050c, 0.8).setInteractive();
     backdrop.on('pointerdown', () => this.close());
 
-    const mw = Math.min(500, w - 40);
-    const mh = 340;
+    const mw = 840;
+    const mh = 560;
     const mx = w / 2 - mw / 2;
     const my = h / 2 - mh / 2;
 
@@ -168,40 +168,43 @@ export class SabotageModal {
       comms: 'RICALIBRAZIONE PORTANTE COMMS',
     };
 
-    const title = this.scene.add.text(mx + 22, my + 20, titles[kind], {
+    const title = this.scene.add.text(mx + 36, my + 32, titles[kind], {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '17px',
-      fontStyle: '800',
+      fontSize: '26px',
+      fontStyle: '900',
       color: UITheme.amber,
+      resolution: 2,
     });
 
     const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 42,
-      y: my + 30,
-      w: 56,
-      h: 34,
+      x: mx + mw - 72,
+      y: my + 50,
+      w: 96,
+      h: 54,
       label: 'ESC',
       accent: UITheme.borderCrimson,
-      fontSize: 12,
+      fontSize: 18,
       onClick: () => this.close(),
     });
 
-    const body = this.scene.add.container(w / 2, h / 2 + 24);
+    const body = this.scene.add.container(w / 2, h / 2 + 36);
     root.add([backdrop, blocker, panel, title, closeBtn, body]);
 
     if (kind === 'blackout') {
       const states = [false, true, false, false, true];
       states.forEach((_, idx) => {
-        const bx = -140 + idx * 70;
+        const bx = -240 + idx * 120;
         const sw = this.scene.add
-          .rectangle(bx, 0, 48, 96, states[idx] ? 0x10b981 : 0x334155, 1)
-          .setStrokeStyle(2, 0x94a3b8, 1)
+          .rectangle(bx, 0, 84, 165, states[idx] ? 0x10b981 : 0x334155, 1)
+          .setStrokeStyle(3, 0x94a3b8, 1)
           .setInteractive({ useHandCursor: true });
         const lbl = this.scene.add
-          .text(bx, 68, states[idx] ? 'ON' : 'OFF', {
+          .text(bx, 118, states[idx] ? 'ON' : 'OFF', {
             fontFamily: UITheme.fontMono,
-            fontSize: '13px',
+            fontSize: '22px',
+            fontStyle: '700',
             color: '#ffffff',
+            resolution: 2,
           })
           .setOrigin(0.5);
 
@@ -219,30 +222,31 @@ export class SabotageModal {
         body.add([sw, lbl]);
       });
     } else {
-      // Rapid 3-lock emergency override stabilization
       let locks = 0;
       const info = this.scene.add
-        .text(0, -76, 'ATTIVA I 3 BLOCCHI MAGNETICI DI SICUREZZA', {
+        .text(0, -135, 'ATTIVA I 3 BLOCCHI MAGNETICI DI SICUREZZA', {
           fontFamily: UITheme.fontMono,
-          fontSize: '14px',
+          fontSize: '22px',
           color: '#f8fafc',
+          resolution: 2,
         })
         .setOrigin(0.5);
       body.add(info);
 
       for (let i = 0; i < 3; i++) {
         let engaged = false;
-        const bx = -130 + i * 130;
+        const bx = -220 + i * 220;
         const pad = this.scene.add
-          .circle(bx, 12, 38, 0x7f1d1d, 0.95)
-          .setStrokeStyle(3, 0xff2a6d, 1)
+          .circle(bx, 22, 66, 0x7f1d1d, 0.96)
+          .setStrokeStyle(5, 0xff2a6d, 1)
           .setInteractive({ useHandCursor: true });
         const pTxt = this.scene.add
-          .text(bx, 12, `LOCK ${i + 1}`, {
+          .text(bx, 22, `LOCK ${i + 1}`, {
             fontFamily: UITheme.fontDisplay,
-            fontSize: '12px',
-            fontStyle: '800',
+            fontSize: '20px',
+            fontStyle: '900',
             color: '#ffffff',
+            resolution: 2,
           })
           .setOrigin(0.5);
 
@@ -250,7 +254,7 @@ export class SabotageModal {
           if (engaged) return;
           engaged = true;
           locks++;
-          pad.setFillStyle(0x059669, 1).setStrokeStyle(3, 0x38ef7d, 1);
+          pad.setFillStyle(0x059669, 1).setStrokeStyle(5, 0x38ef7d, 1);
           SoundEngine.playSfx('task_tick');
           if (locks >= 3) {
             SoundEngine.playSfx('sabotage_fix');

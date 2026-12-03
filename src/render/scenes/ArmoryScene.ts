@@ -6,11 +6,12 @@ import { GameSession } from '../../net/session';
 import type { SuitLook } from '../../types';
 import { ensureOperativeTextures } from '../pixel/SpriteForge';
 import { createSciFiButton, drawSciFiPanel, UITheme } from '../ui/Theme';
+import { positionOverlayInput } from '../viewport';
 
 export class ArmoryScene extends Phaser.Scene {
   private returnTo = 'MenuScene';
   private draftLook: SuitLook = loadPrefs().look;
-  private previewMode: 'idle' | 'walk' | 'scan' | 'parasite' = 'idle';
+  private previewMode: 'idle' | 'walk' | 'scan' | 'wave' | 'dance' | 'parasite' = 'idle';
   private previewSprite: Phaser.GameObjects.Sprite | null = null;
   private helmetDescTxt: Phaser.GameObjects.Text | null = null;
   private nameInput: HTMLInputElement | null = null;
@@ -26,9 +27,15 @@ export class ArmoryScene extends Phaser.Scene {
     this.removeInput();
     this.buildUI(prefs.name);
 
+    this.scale.on('resize', this.onResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off('resize', this.onResize, this);
       this.removeInput();
     });
+  }
+
+  private onResize(): void {
+    if (this.scene.isActive('ArmoryScene')) this.scene.restart({ returnTo: this.returnTo });
   }
 
   private removeInput(): void {
@@ -49,54 +56,59 @@ export class ArmoryScene extends Phaser.Scene {
   private buildUI(initialName: string): void {
     const { width: w, height: h } = this.scale;
 
-    const panelW = Math.min(980, w - 32);
-    const panelH = Math.min(600, h - 32);
+    const panelW = Math.min(1620, w - 56);
+    const panelH = Math.min(960, h - 56);
     const px = w / 2 - panelW / 2;
     const py = h / 2 - panelH / 2;
 
     const frame = this.add.graphics();
     drawSciFiPanel(frame, px, py, panelW, panelH, UITheme.borderCyan, 0.96);
 
-    this.add.text(px + 26, py + 20, 'ARMERIA ASTRA // PERSONALIZZAZIONE TUTA EVA', {
+    this.add.text(px + 42, py + 32, 'ARMERIA ASTRA // PERSONALIZZAZIONE TUTA EVA', {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '20px',
+      fontSize: '32px',
       fontStyle: '900',
       color: '#ffffff',
+      resolution: 2,
     });
 
-    // Left Stage: Live 3.2x HD Pixel Art Preview
-    const stageX = px + 165;
-    const stageY = py + 235;
+    // Left Stage: Giant 5.0x HD Pixel Art Preview with glowing floor pad
+    const stageX = px + 265;
+    const stageY = py + 370;
     const stageGfx = this.add.graphics();
-    stageGfx.fillStyle(0x060b17, 0.95);
-    stageGfx.fillRoundedRect(stageX - 125, stageY - 140, 250, 270, 10);
-    stageGfx.lineStyle(2, 0x1e3a5f, 1);
-    stageGfx.strokeRoundedRect(stageX - 125, stageY - 140, 250, 270, 10);
-    stageGfx.fillStyle(0x00f5d4, 0.14);
-    stageGfx.fillEllipse(stageX, stageY + 72, 130, 32);
+    stageGfx.fillStyle(0x060b17, 0.96);
+    stageGfx.fillRoundedRect(stageX - 210, stageY - 240, 420, 435, 14);
+    stageGfx.lineStyle(3, 0x1e3a5f, 1);
+    stageGfx.strokeRoundedRect(stageX - 210, stageY - 240, 420, 435, 14);
+    stageGfx.fillStyle(0x00f5d4, 0.16);
+    stageGfx.fillEllipse(stageX, stageY + 115, 220, 50);
 
     const baseKey = ensureOperativeTextures(this, this.draftLook);
     this.previewSprite = this.add
-      .sprite(stageX, stageY + 72, `${baseKey}_idle_0`)
+      .sprite(stageX, stageY + 115, `${baseKey}_idle_0`)
       .setOrigin(0.5, 0.88)
-      .setScale(3.2);
+      .setScale(5.0);
 
-    // Animation mode pills under stage
-    const modes: { id: 'idle' | 'walk' | 'scan' | 'parasite'; label: string }[] = [
+    // 6 Animation Preview Tabs (2 rows x 3 cols)
+    const modes: { id: 'idle' | 'walk' | 'scan' | 'wave' | 'dance' | 'parasite'; label: string }[] = [
       { id: 'idle', label: 'IDLE' },
       { id: 'walk', label: 'CORSA' },
       { id: 'scan', label: 'SCAN' },
+      { id: 'wave', label: 'SALUTO' },
+      { id: 'dance', label: 'DANZA' },
       { id: 'parasite', label: 'ECLISSI' },
     ];
     modes.forEach((m, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
       createSciFiButton(this, {
-        x: stageX - 93 + idx * 62,
-        y: stageY + 158,
-        w: 58,
-        h: 32,
+        x: stageX - 140 + col * 140,
+        y: stageY + 235 + row * 64,
+        w: 130,
+        h: 52,
         label: m.label,
         accent: m.id === 'parasite' ? UITheme.borderCrimson : UITheme.borderCyan,
-        fontSize: 10,
+        fontSize: 16,
         onClick: () => {
           SoundEngine.playSfx('ui_hover');
           this.previewMode = m.id;
@@ -105,11 +117,13 @@ export class ArmoryScene extends Phaser.Scene {
       });
     });
 
-    // Name HTML Input below preview
-    this.add.text(stageX - 125, stageY + 190, 'CALLSIGN OPERATIVO:', {
+    // Name HTML Input cleanly mapped via viewport percentages!
+    this.add.text(stageX - 210, stageY + 350, 'CALLSIGN OPERATIVO:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '11px',
+      fontSize: '18px',
+      fontStyle: '700',
       color: UITheme.textMuted,
+      resolution: 2,
     });
 
     const overlay = document.getElementById('ui-overlay');
@@ -119,36 +133,34 @@ export class ArmoryScene extends Phaser.Scene {
       inp.maxLength = 14;
       inp.value = initialName;
       inp.className = 'eclipse-input interactive';
-      inp.style.position = 'fixed';
-      inp.style.left = `${stageX - 125}px`;
-      inp.style.top = `${stageY + 210}px`;
-      inp.style.width = '250px';
-      inp.style.fontSize = '15px';
+      inp.style.fontSize = 'clamp(14px, 2.5vmin, 24px)';
       overlay.appendChild(inp);
+      positionOverlayInput(inp, stageX - 210, stageY + 382, 420, 66, this);
       this.nameInput = inp;
     }
 
-    // Right Column: Suit Colors, Visors, and Helmets
-    const rightX = px + 330;
-    const rightW = panelW - 356;
+    // Right Column: Huge Easy-to-Tap Suit Swatches, Visor Chips & Helmets
+    const rightX = px + 530;
+    const rightW = panelW - 570;
 
-    this.add.text(rightX, py + 68, 'COLORE CORAZZA EVA:', {
+    this.add.text(rightX, py + 108, 'COLORE CORAZZA EVA:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '12px',
+      fontSize: '20px',
       fontStyle: '700',
       color: UITheme.cyan,
+      resolution: 2,
     });
 
     SUIT_COLORS.forEach((sc, idx) => {
       const col = idx % 7;
       const row = Math.floor(idx / 7);
-      const sx = rightX + 26 + col * 56;
-      const sy = py + 112 + row * 48;
+      const sx = rightX + 46 + col * 102;
+      const sy = py + 178 + row * 84;
       const hex = Phaser.Display.Color.HexStringToColor(sc.primary).color;
 
       const swatch = this.add
-        .circle(sx, sy, 18, hex, 1)
-        .setStrokeStyle(2.5, 0xffffff, this.draftLook.suit === sc.id ? 1 : 0.25)
+        .circle(sx, sy, 31, hex, 1)
+        .setStrokeStyle(4, 0xffffff, this.draftLook.suit === sc.id ? 1 : 0.3)
         .setInteractive({ useHandCursor: true });
 
       swatch.on('pointerdown', () => {
@@ -158,26 +170,28 @@ export class ArmoryScene extends Phaser.Scene {
       });
     });
 
-    this.add.text(rightX, py + 206, ' TINTA VISORE OTTICO:', {
+    this.add.text(rightX, py + 336, 'TINTA VISORE OTTICO:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '12px',
+      fontSize: '20px',
       fontStyle: '700',
       color: UITheme.cyan,
+      resolution: 2,
     });
 
+    const vBtnW = Math.floor((rightW - 50) / 6);
     VISOR_COLORS.forEach((vc, idx) => {
-      const vx = rightX + 46 + idx * 96;
-      const vy = py + 248;
+      const vx = rightX + idx * (vBtnW + 10) + vBtnW / 2;
+      const vy = py + 404;
       const hex = Phaser.Display.Color.HexStringToColor(vc.glow).color;
 
       createSciFiButton(this, {
         x: vx,
         y: vy,
-        w: 88,
-        h: 36,
+        w: vBtnW,
+        h: 62,
         label: vc.name.split(' ')[0]!.toUpperCase(),
         accent: hex,
-        fontSize: 11,
+        fontSize: 16,
         onClick: () => {
           SoundEngine.playSfx('ui_click');
           this.draftLook.visor = vc.id;
@@ -186,28 +200,29 @@ export class ArmoryScene extends Phaser.Scene {
       });
     });
 
-    this.add.text(rightX, py + 292, 'MODULO CASCO & ACCESSORI:', {
+    this.add.text(rightX, py + 474, 'MODULO CASCO & ACCESSORI:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '12px',
+      fontSize: '20px',
       fontStyle: '700',
       color: UITheme.cyan,
+      resolution: 2,
     });
 
+    const hBtnW = Math.floor((rightW - 40) / 5);
     HELMETS.forEach((hm, idx) => {
       const col = idx % 5;
       const row = Math.floor(idx / 5);
-      const cellW = Math.floor((rightW - 20) / 5);
-      const hx = rightX + col * (cellW + 5) + cellW / 2;
-      const hy = py + 340 + row * 48;
+      const hx = rightX + col * (hBtnW + 10) + hBtnW / 2;
+      const hy = py + 548 + row * 78;
 
       createSciFiButton(this, {
         x: hx,
         y: hy,
-        w: cellW,
-        h: 40,
+        w: hBtnW,
+        h: 64,
         label: hm.name.split(' ')[0]!.toUpperCase(),
         accent: UITheme.borderViolet,
-        fontSize: 11,
+        fontSize: 16,
         onClick: () => {
           SoundEngine.playSfx('ui_click');
           this.draftLook.helmet = hm.id;
@@ -216,21 +231,23 @@ export class ArmoryScene extends Phaser.Scene {
       });
     });
 
-    this.helmetDescTxt = this.add.text(rightX, py + 432, '', {
+    this.helmetDescTxt = this.add.text(rightX, py + 694, '', {
       fontFamily: UITheme.fontBody,
-      fontSize: '15px',
+      fontSize: '24px',
+      fontStyle: '600',
       color: UITheme.textMuted,
+      resolution: 2,
     });
 
-    // Bottom Actions: Randomize + Save & Return
+    // Bottom Actions
     createSciFiButton(this, {
-      x: px + panelW - 310,
-      y: py + panelH - 42,
-      w: 150,
-      h: 44,
+      x: px + panelW - 495,
+      y: py + panelH - 68,
+      w: 250,
+      h: 72,
       label: 'CASUALE',
       accent: UITheme.borderAmber,
-      fontSize: 13,
+      fontSize: 21,
       onClick: () => {
         SoundEngine.playSfx('ui_click');
         this.draftLook = randomLook();
@@ -239,13 +256,13 @@ export class ArmoryScene extends Phaser.Scene {
     });
 
     createSciFiButton(this, {
-      x: px + panelW - 125,
-      y: py + panelH - 42,
-      w: 195,
-      h: 44,
+      x: px + panelW - 195,
+      y: py + panelH - 68,
+      w: 310,
+      h: 72,
       label: 'SALVA E TORNA',
       accent: UITheme.borderCyan,
-      fontSize: 14,
+      fontSize: 22,
       onClick: () => {
         SoundEngine.playSfx('task_done');
         const p = loadPrefs();

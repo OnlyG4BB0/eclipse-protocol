@@ -15,6 +15,7 @@ import {
   appendChat,
   completeTask,
   getMapNav,
+  triggerEmote,
   tryFixSabotage,
   tryKill,
   tryReportOrEmergency,
@@ -317,6 +318,9 @@ export class BotDirector {
             m.workTimer = 0;
             m.workingTaskId = null;
             completeTask(state, bot.id, chosenId);
+            if (Math.random() < 0.45) {
+              triggerEmote(state, bot.id, Math.random() < 0.5 ? 'wave' : 'dance');
+            }
           }
           return;
         }

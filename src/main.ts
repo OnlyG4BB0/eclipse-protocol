@@ -6,24 +6,31 @@ import { MatchHUDScene } from './render/scenes/MatchHUDScene';
 import { MatchScene } from './render/scenes/MatchScene';
 import { MenuScene } from './render/scenes/MenuScene';
 import { UITheme } from './render/ui/Theme';
+import { computeFullHdSize, installViewportAndRotation } from './render/viewport';
+
+const initialSize = computeFullHdSize();
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game-root',
   backgroundColor: UITheme.bgVoid,
   scale: {
-    mode: Phaser.Scale.RESIZE,
+    mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: window.innerWidth,
-    height: window.innerHeight,
+    width: initialSize.width,
+    height: initialSize.height,
   },
   render: {
     antialias: true,
     roundPixels: false,
+    pixelArt: false,
     powerPreference: 'high-performance',
+  },
+  input: {
+    activePointers: 3,
   },
   scene: [BootScene, MenuScene, ArmoryScene, LobbyScene, MatchScene, MatchHUDScene],
 };
 
-// Bootstrap game instance
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+installViewportAndRotation(game);

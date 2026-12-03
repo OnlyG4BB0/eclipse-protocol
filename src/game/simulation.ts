@@ -23,7 +23,7 @@ import {
 import { MAPS } from '../content/maps';
 import { isEclipseTeam, ROLES } from '../content/roles';
 import { TASK_TEMPLATES } from '../content/tasks';
-import type { KillStyleId, SabotageKind } from '../types';
+import type { EmoteId, KillStyleId, SabotageKind } from '../types';
 import { buildNavGrid, hasLineOfSight, moveWithSlide, tileCenter, type NavGrid } from './collision';
 import type {
   MatchEvent,
@@ -152,6 +152,10 @@ export function stepMatch(
     if (p.cloakTimer > 0) p.cloakTimer = Math.max(0, p.cloakTimer - dt);
     if (p.mimicTimer > 0) p.mimicTimer = Math.max(0, p.mimicTimer - dt);
     if (p.trackerTimer > 0) p.trackerTimer = Math.max(0, p.trackerTimer - dt);
+    if (p.emoteTimer > 0) {
+      p.emoteTimer = Math.max(0, p.emoteTimer - dt);
+      if (p.emoteTimer <= 0) p.emote = null;
+    }
 
     // Engineer max vent duration
     if (p.inVentId && p.role === 'engineer') {
@@ -329,6 +333,7 @@ export function tryVentAction(state: MatchState, actorId: string, cycleNext = fa
     }
     // Exit current vent
     p.inVentId = null;
+    pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'vent_burst', x: p.x, y: p.y });
     if (p.role === 'engineer') {
       p.abilityCooldown = ENGINEER_VENT_COOLDOWN_SEC;
     }
@@ -353,9 +358,19 @@ export function tryVentAction(state: MatchState, actorId: string, cycleNext = fa
   p.x = pos.x;
   p.y = pos.y;
   p.inVentId = nearest.id;
+  pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'vent_burst', x: pos.x, y: pos.y });
   if (p.role === 'engineer') {
     p.ventTimer = ENGINEER_VENT_MAX_SEC;
   }
+  return true;
+}
+
+export function triggerEmote(state: MatchState, actorId: string, emote: EmoteId): boolean {
+  if (state.phase !== 'playing') return false;
+  const p = state.players.find((pl) => pl.id === actorId);
+  if (!p || !p.alive || p.inVentId) return false;
+  p.emote = emote;
+  p.emoteTimer = emote === 'dance' ? 3.2 : 2.2;
   return true;
 }
 
@@ -368,6 +383,7 @@ export function tryRoleAbility(state: MatchState, actorId: string): boolean {
     case 'wraith': {
       p.cloakTimer = WRAITH_CLOAK_SEC;
       p.abilityCooldown = WRAITH_COOLDOWN_SEC;
+      pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'cloak', x: p.x, y: p.y });
       return true;
     }
     case 'mimic': {
@@ -389,11 +405,13 @@ export function tryRoleAbility(state: MatchState, actorId: string): boolean {
       if (!p.mimicTargetLook || !p.mimicTargetName) return false;
       p.mimicTimer = MIMIC_MORPH_SEC;
       p.abilityCooldown = MIMIC_COOLDOWN_SEC;
+      pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'morph', x: p.x, y: p.y });
       return true;
     }
     case 'tracker': {
       p.trackerTimer = TRACKER_PULSE_SEC;
       p.abilityCooldown = TRACKER_COOLDOWN_SEC;
+      pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'radar', x: p.x, y: p.y });
       return true;
     }
     case 'guardian': {
@@ -410,6 +428,7 @@ export function tryRoleAbility(state: MatchState, actorId: string): boolean {
       if (!ally) return false;
       ally.shielded = true;
       p.abilityCooldown = GUARDIAN_COOLDOWN_SEC;
+      pushEvent(state, { kind: 'ability_vfx', actorId: ally.id, vfx: 'shield', x: ally.x, y: ally.y });
       return true;
     }
     case 'engineer':
@@ -574,6 +593,7 @@ export function buildPublicSnapshot(state: MatchState, viewerId: string, sinceEv
       mutatedForm: showMutated,
       shieldedVisible: p.shielded && (p.id === me.id || me.role === 'guardian' || matchEnded),
       knownEclipseAlly: knownAlly,
+      emote: p.emote,
     };
 
     if (matchEnded) {

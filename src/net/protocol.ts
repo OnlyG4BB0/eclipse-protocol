@@ -1,12 +1,13 @@
 import { PROTOCOL_VERSION } from '../config';
 import type { LobbySlot, PlayerInputCmd, PublicSnapshot } from '../game/state';
-import type { MatchSettings, SabotageKind, SuitLook } from '../types';
+import type { EmoteId, MatchSettings, SabotageKind, SuitLook } from '../types';
 
 export type ClientToHostMsg =
   | { t: 'hello'; ver: number; name: string; look: SuitLook }
   | { t: 'update_look'; name: string; look: SuitLook }
   | { t: 'input'; cmd: PlayerInputCmd }
   | { t: 'action'; kind: 'kill' | 'vent' | 'vent_cycle' | 'ability' | 'report' | 'fix_sabotage'; targetId?: string }
+  | { t: 'emote'; emote: EmoteId }
   | { t: 'sabotage'; sabotage: SabotageKind }
   | { t: 'close_doors'; roomId: string }
   | { t: 'task_done'; taskId: string }
@@ -34,6 +35,8 @@ export function isValidClientMsg(raw: unknown): raw is ClientToHostMsg {
       return typeof msg.cmd === 'object' && msg.cmd !== null;
     case 'action':
       return typeof msg.kind === 'string';
+    case 'emote':
+      return msg.emote === 'wave' || msg.emote === 'alert' || msg.emote === 'dance' || msg.emote === 'scan';
     case 'sabotage':
       return msg.sabotage === 'blackout' || msg.sabotage === 'meltdown' || msg.sabotage === 'comms';
     case 'close_doors':

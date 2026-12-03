@@ -1,4 +1,4 @@
-import type { KillStyleId, MapId, MatchSettings, RoleId, SabotageKind, SuitLook, Team } from '../types';
+import type { EmoteId, KillStyleId, MapId, MatchSettings, RoleId, SabotageKind, SuitLook, Team } from '../types';
 
 export type LobbySlot = {
   id: string;
@@ -36,6 +36,8 @@ export type PlayerState = {
   trackerTimer: number;
   shielded: boolean;
   watchingSurveillance: boolean;
+  emote: EmoteId | null;
+  emoteTimer: number;
 };
 
 export type BodyState = {
@@ -121,6 +123,14 @@ export type MatchEvent =
     }
   | {
       id: number;
+      kind: 'ability_vfx';
+      actorId: string;
+      vfx: 'cloak' | 'morph' | 'radar' | 'shield' | 'vent_burst';
+      x: number;
+      y: number;
+    }
+  | {
+      id: number;
       kind: 'ejection';
       ejectedName: string | null;
       ejectedLook: SuitLook | null;
@@ -176,6 +186,7 @@ export type PublicActorView = {
   mutatedForm: boolean;
   shieldedVisible: boolean;
   knownEclipseAlly: boolean;
+  emote: EmoteId | null;
   revealedRole?: RoleId;
   badgeText?: string;
 };

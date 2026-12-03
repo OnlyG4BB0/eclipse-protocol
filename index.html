@@ -9,7 +9,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#060812" />
+    <meta name="screen-orientation" content="landscape" />
+    <meta name="theme-color" content="#05070f" />
     <meta
       name="description"
       content="ECLIPSE PROTOCOL — Gioco 2D multiplayer P2P e singleplayer di deduzione sociale sci-fi e cosmic horror in Pixel Art HD 2.5D."
@@ -29,8 +30,11 @@
         --cyan: #00f5d4;
         --crimson: #ff2a6d;
         --violet: #7b2cbf;
-        --panel: rgba(11, 16, 30, 0.92);
-        --text: #e2ecf8;
+        --text: #e8f1ff;
+        --sat: env(safe-area-inset-top, 0px);
+        --sar: env(safe-area-inset-right, 0px);
+        --sab: env(safe-area-inset-bottom, 0px);
+        --sal: env(safe-area-inset-left, 0px);
       }
       * {
         box-sizing: border-box;
@@ -52,50 +56,193 @@
         user-select: none;
         -webkit-tap-highlight-color: transparent;
       }
+
+      /* Stage wraps both Phaser canvas and aligned HTML inputs so CSS auto-rotation rotates both cleanly */
+      #viewport-stage {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        width: 100dvw;
+        height: 100dvh;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 50% 40%, rgba(123, 44, 191, 0.16) 0%, transparent 58%),
+          #05070f;
+      }
+
+      /* Automatic CSS Landscape rotation when held vertically on phones/tablets */
+      body.force-landscape #viewport-stage {
+        width: 100vh;
+        height: 100vw;
+        width: 100dvh;
+        height: 100dvw;
+        top: 50%;
+        left: 50%;
+        right: auto;
+        bottom: auto;
+        transform: translate(-50%, -50%) rotate(90deg);
+        transform-origin: center center;
+      }
+
       #game-root {
         width: 100%;
         height: 100%;
         display: flex;
         align-items: center;
         justify-content: center;
-        background:
-          radial-gradient(circle at 50% 38%, rgba(123, 44, 191, 0.16) 0%, transparent 55%),
-          radial-gradient(circle at 20% 80%, rgba(0, 245, 212, 0.08) 0%, transparent 45%),
-          #05070f;
       }
       #game-root canvas {
+        display: block;
         outline: none;
         touch-action: none;
       }
-      /* HTML overlay container for crisp chat/code inputs when needed */
+
+      /* Synced directly to the Phaser canvas display box inside #viewport-stage */
       #ui-overlay {
-        position: fixed;
-        inset: 0;
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
         pointer-events: none;
-        z-index: 50;
+        z-index: 40;
       }
       #ui-overlay .interactive {
         pointer-events: auto;
       }
       input.eclipse-input {
+        position: absolute;
         pointer-events: auto;
         touch-action: manipulation;
         -webkit-user-select: text;
         user-select: text;
         font-family: 'JetBrains Mono', monospace;
-        background: rgba(8, 13, 26, 0.94);
-        border: 1.5px solid rgba(0, 245, 212, 0.45);
-        color: #e8f3ff;
-        border-radius: 6px;
-        padding: 8px 12px;
+        background: rgba(8, 13, 26, 0.96);
+        border: 2px solid rgba(0, 245, 212, 0.55);
+        color: #eef6ff;
+        border-radius: 8px;
+        padding: 0 12px;
         outline: none;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
         transition: border-color 0.15s, box-shadow 0.15s;
       }
       input.eclipse-input:focus {
         border-color: #00f5d4;
-        box-shadow: 0 0 14px rgba(0, 245, 212, 0.3);
+        box-shadow: 0 0 16px rgba(0, 245, 212, 0.35);
       }
-      /* Font preloader so Phaser text renders with web fonts immediately */
+
+      /* Mobile tap-to-enter splash: unlocks fullscreen, hardware orientation lock & Web Audio */
+      #orient-gate {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: max(24px, var(--sat)) max(24px, var(--sar)) max(24px, var(--sab)) max(24px, var(--sal));
+        background:
+          radial-gradient(circle at 50% 34%, rgba(255, 42, 109, 0.24) 0%, transparent 50%),
+          radial-gradient(circle at 50% 34%, rgba(123, 44, 191, 0.22) 0%, transparent 68%),
+          #05070f;
+        text-align: center;
+      }
+      body.needs-orient-gate:not(.play-ready) #orient-gate {
+        display: flex;
+      }
+      body.needs-orient-gate:not(.play-ready) #viewport-stage {
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .gate-eclipse {
+        width: 84px;
+        height: 84px;
+        border-radius: 50%;
+        background: #05070f;
+        border: 3px solid #ff2a6d;
+        box-shadow:
+          0 0 28px rgba(255, 42, 109, 0.55),
+          0 0 60px rgba(123, 44, 191, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        animation: gatePulse 2.2s ease-in-out infinite;
+      }
+      .gate-phone {
+        width: 30px;
+        height: 48px;
+        border: 3px solid #00f5d4;
+        border-radius: 6px;
+        position: relative;
+        animation: gateTilt 1.6s ease-in-out infinite;
+      }
+      .gate-phone::after {
+        content: '';
+        position: absolute;
+        bottom: 4px;
+        left: 50%;
+        width: 10px;
+        height: 2px;
+        margin-left: -5px;
+        background: #00f5d4;
+        border-radius: 2px;
+      }
+      #orient-gate h1 {
+        margin: 0;
+        font-family: 'Orbitron', sans-serif;
+        font-size: 1.85rem;
+        font-weight: 900;
+        letter-spacing: 2px;
+        color: #ffffff;
+        text-shadow: 0 0 18px rgba(255, 42, 109, 0.7);
+      }
+      #orient-gate p {
+        margin: 0;
+        max-width: 310px;
+        font-size: 1.05rem;
+        font-weight: 600;
+        line-height: 1.4;
+        color: #a9bdd8;
+      }
+      #orient-enter {
+        margin-top: 6px;
+        border: 2px solid #00f5d4;
+        border-radius: 10px;
+        padding: 15px 34px;
+        font-family: 'Orbitron', sans-serif;
+        font-weight: 800;
+        font-size: 1rem;
+        letter-spacing: 1px;
+        color: #05070f;
+        background: linear-gradient(135deg, #00f5d4 0%, #38bdf8 100%);
+        box-shadow: 0 0 24px rgba(0, 245, 212, 0.45);
+        cursor: pointer;
+      }
+      #orient-enter:active {
+        transform: scale(0.97);
+      }
+      @keyframes gateTilt {
+        0%,
+        20% {
+          transform: rotate(0deg);
+        }
+        55%,
+        100% {
+          transform: rotate(90deg);
+        }
+      }
+      @keyframes gatePulse {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.07);
+        }
+      }
+
       .font-preload {
         position: absolute;
         left: -9999px;
@@ -107,13 +254,26 @@
   </head>
   <body>
     <div class="font-preload" aria-hidden="true">
-      <span style="font-family: 'Orbitron'; font-weight: 800">ECLIPSE</span>
+      <span style="font-family: 'Orbitron'; font-weight: 900">ECLIPSE</span>
       <span style="font-family: 'Silkscreen'; font-weight: 700">PROTOCOL</span>
       <span style="font-family: 'Rajdhani'; font-weight: 700">OPERATIVO</span>
       <span style="font-family: 'JetBrains Mono'; font-weight: 700">012345</span>
     </div>
-    <div id="game-root"></div>
-    <div id="ui-overlay"></div>
+
+    <div id="orient-gate" aria-live="polite">
+      <div class="gate-eclipse" aria-hidden="true">
+        <div class="gate-phone"></div>
+      </div>
+      <h1>ECLIPSE PROTOCOL</h1>
+      <p>Modalità panoramica automatica Full HD. Tocca per entrare in orizzontale e attivare l'audio.</p>
+      <button type="button" id="orient-enter">TOCCA PER ENTRARE</button>
+    </div>
+
+    <div id="viewport-stage">
+      <div id="game-root"></div>
+      <div id="ui-overlay"></div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

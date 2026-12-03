@@ -93,6 +93,8 @@ export function createMatchState(slots: readonly LobbySlot[], settings: MatchSet
       trackerTimer: 0,
       shielded: false,
       watchingSurveillance: false,
+      emote: null,
+      emoteTimer: 0,
     };
   });
 

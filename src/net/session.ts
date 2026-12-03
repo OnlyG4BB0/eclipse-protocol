@@ -15,6 +15,7 @@ import {
   buildPublicSnapshot,
   completeTask,
   stepMatch,
+  triggerEmote,
   tryCloseRoomDoors,
   tryFixSabotage,
   tryKill,
@@ -25,7 +26,7 @@ import {
 } from '../game/simulation';
 import type { LobbySlot, MatchState, PlayerInputCmd, PublicSnapshot } from '../game/state';
 import { castVote } from '../game/voting';
-import type { MatchSettings, SabotageKind, SuitLook } from '../types';
+import type { EmoteId, MatchSettings, SabotageKind, SuitLook } from '../types';
 import { isValidClientMsg, type ClientToHostMsg, type HostToClientMsg } from './protocol';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -358,6 +359,9 @@ class GameSessionManager {
         if (!this.match) break;
         this.applyPlayerAction(clientId, msg.kind, msg.targetId);
         break;
+      case 'emote':
+        if (this.match) triggerEmote(this.match, clientId, msg.emote);
+        break;
       case 'sabotage':
         if (this.match) tryTriggerSabotage(this.match, clientId, msg.sabotage);
         break;
@@ -560,6 +564,14 @@ class GameSessionManager {
       case 'fix_sabotage':
         tryFixSabotage(this.match, actorId);
         break;
+    }
+  }
+
+  sendEmote(emote: EmoteId): void {
+    if (this.isAuthority()) {
+      if (this.match) triggerEmote(this.match, this.myId, emote);
+    } else {
+      this.sendToHost({ t: 'emote', emote });
     }
   }
 

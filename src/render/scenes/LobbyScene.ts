@@ -46,7 +46,7 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   private onResize(): void {
-    this.scene.restart();
+    if (this.scene.isActive('LobbyScene')) this.scene.restart();
   }
 
   private showToast(msg: string): void {
@@ -54,15 +54,15 @@ export class LobbyScene extends Phaser.Scene {
     this.tweens.add({
       targets: this.toastText,
       alpha: 0,
-      delay: 1800,
-      duration: 400,
+      delay: 1900,
+      duration: 420,
     });
   }
 
   private buildStaticShell(): void {
     const { width: w, height: h } = this.scale;
-    const pw = Math.min(1060, w - 28);
-    const ph = Math.min(620, h - 28);
+    const pw = Math.min(1680, w - 48);
+    const ph = Math.min(980, h - 48);
     const px = w / 2 - pw / 2;
     const py = h / 2 - ph / 2;
 
@@ -74,23 +74,23 @@ export class LobbyScene extends Phaser.Scene {
         ? 'PONTE DI BRIEFING // MISSIONE CON BOT'
         : `LOBBY MULTIPLAYER P2P // CODICE: ${GameSession.roomCode}`;
 
-    this.add.text(px + 24, py + 18, headerTitle, {
+    this.add.text(px + 38, py + 30, headerTitle, {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '20px',
+      fontSize: '32px',
       fontStyle: '900',
       color: '#ffffff',
+      resolution: 2,
     });
 
-    // Top-right Copy Code / Copy Link / Armory / Leave buttons
     if (GameSession.mode !== 'solo') {
       createSciFiButton(this, {
-        x: px + pw - 395,
-        y: py + 32,
-        w: 135,
-        h: 36,
+        x: px + pw - 625,
+        y: py + 52,
+        w: 215,
+        h: 58,
         label: 'COPIA CODICE',
         accent: UITheme.borderAmber,
-        fontSize: 11,
+        fontSize: 17,
         onClick: () => {
           void navigator.clipboard?.writeText(GameSession.roomCode);
           SoundEngine.playSfx('ui_click');
@@ -99,13 +99,13 @@ export class LobbyScene extends Phaser.Scene {
       });
 
       createSciFiButton(this, {
-        x: px + pw - 245,
-        y: py + 32,
-        w: 145,
-        h: 36,
+        x: px + pw - 385,
+        y: py + 52,
+        w: 235,
+        h: 58,
         label: 'COPIA LINK INVITO',
         accent: UITheme.borderViolet,
-        fontSize: 11,
+        fontSize: 17,
         onClick: () => {
           void navigator.clipboard?.writeText(GameSession.getShareableUrl());
           SoundEngine.playSfx('ui_click');
@@ -115,13 +115,13 @@ export class LobbyScene extends Phaser.Scene {
     }
 
     createSciFiButton(this, {
-      x: px + pw - 90,
-      y: py + 32,
-      w: 140,
-      h: 36,
+      x: px + pw - 140,
+      y: py + 52,
+      w: 215,
+      h: 58,
       label: 'ABBANDONA',
       accent: UITheme.borderCrimson,
-      fontSize: 12,
+      fontSize: 18,
       onClick: () => {
         SoundEngine.playSfx('ui_back');
         GameSession.disconnect();
@@ -131,11 +131,12 @@ export class LobbyScene extends Phaser.Scene {
 
     this.dynamicContainer = this.add.container(px, py);
     this.toastText = this.add
-      .text(w / 2, py + 58, '', {
+      .text(w / 2, py + 94, '', {
         fontFamily: UITheme.fontMono,
-        fontSize: '13px',
+        fontSize: '20px',
         fontStyle: '700',
         color: '#38ef7d',
+        resolution: 2,
       })
       .setOrigin(0.5)
       .setAlpha(0);
@@ -146,72 +147,78 @@ export class LobbyScene extends Phaser.Scene {
     this.dynamicContainer.removeAll(true);
 
     const { width: sw, height: sh } = this.scale;
-    const pw = Math.min(1060, sw - 28);
-    const ph = Math.min(620, sh - 28);
+    const pw = Math.min(1680, sw - 48);
+    const ph = Math.min(980, sh - 48);
 
     const leftW = Math.floor(pw * 0.48);
-    const rightX = leftW + 24;
-    const rightW = pw - rightX - 24;
+    const rightX = leftW + 40;
+    const rightW = pw - rightX - 38;
 
-    // 1. Crew Roster Grid (up to 10 operatives)
     const rosterLbl = this.add.text(
-      24,
-      68,
+      38,
+      110,
       `SQUADRA OPERATIVA (${GameSession.slots.length} / ${GameSession.settings.maxPlayers}):`,
       {
         fontFamily: UITheme.fontMono,
-        fontSize: '13px',
+        fontSize: '20px',
         fontStyle: '700',
         color: UITheme.cyan,
+        resolution: 2,
       },
     );
     this.dynamicContainer.add(rosterLbl);
 
     const cols = 2;
-    const cardW = Math.floor((leftW - 36) / cols);
-    const cardH = 66;
+    const cardW = Math.floor((leftW - 56) / cols);
+    const cardH = 114;
 
     GameSession.slots.forEach((slot, idx) => {
       const c = idx % cols;
       const r = Math.floor(idx / cols);
-      const cx = 24 + c * (cardW + 10);
-      const cy = 96 + r * (cardH + 10);
+      const cx = 38 + c * (cardW + 18);
+      const cy = 154 + r * (cardH + 16);
 
       const g = this.add.graphics();
-      g.fillStyle(slot.id === GameSession.myId ? 0x16284c : 0x0f182e, 0.95);
-      g.fillRoundedRect(cx, cy, cardW, cardH, 6);
-      g.lineStyle(1.5, slot.id === GameSession.myId ? UITheme.borderCyan : 0x223456, 1);
-      g.strokeRoundedRect(cx, cy, cardW, cardH, 6);
+      g.fillStyle(slot.id === GameSession.myId ? 0x16284c : 0x0f182e, 0.96);
+      g.fillRoundedRect(cx, cy, cardW, cardH, 10);
+      g.lineStyle(2.5, slot.id === GameSession.myId ? UITheme.borderCyan : 0x223456, 1);
+      g.strokeRoundedRect(cx, cy, cardW, cardH, 10);
 
       const key = ensureOperativeTextures(this, slot.look);
-      const sp = this.add.sprite(cx + 28, cy + 52, `${key}_idle_0`).setOrigin(0.5, 0.88).setScale(1.05);
-      sp.play(`${key}_idle`);
+      const sp = this.add.sprite(cx + 48, cy + 92, `${key}_idle_0`).setOrigin(0.5, 0.88).setScale(1.78);
+      sp.play(slot.id === GameSession.myId ? `${key}_wave` : `${key}_idle`);
 
-      const name = this.add.text(cx + 54, cy + 12, slot.name, {
+      const name = this.add.text(cx + 92, cy + 20, slot.name, {
         fontFamily: UITheme.fontBody,
-        fontSize: '16px',
+        fontSize: '26px',
         fontStyle: '700',
         color: slot.id === GameSession.myId ? UITheme.cyan : '#f1f5f9',
+        resolution: 2,
       });
 
-      const tag = this.add.text(cx + 54, cy + 36, slot.isHost ? '★ COMANDANTE' : slot.isBot ? 'IA TATTICA' : 'ONLINE P2P', {
-        fontFamily: UITheme.fontMono,
-        fontSize: '10px',
-        color: slot.isHost ? UITheme.amber : '#94a3b8',
-      });
+      const tag = this.add.text(
+        cx + 92,
+        cy + 62,
+        slot.isHost ? '★ COMANDANTE' : slot.isBot ? 'IA TATTICA' : 'ONLINE P2P',
+        {
+          fontFamily: UITheme.fontMono,
+          fontSize: '15px',
+          color: slot.isHost ? UITheme.amber : '#94a3b8',
+          resolution: 2,
+        },
+      );
 
       this.dynamicContainer!.add([g, sp, name, tag]);
     });
 
-    // Customize Suit Button inside Lobby
     const armoryBtn = createSciFiButton(this, {
-      x: 24 + 105,
-      y: ph - 42,
-      w: 210,
-      h: 44,
-      label: 'PERSONALIZZA TUTA',
+      x: 38 + 185,
+      y: ph - 66,
+      w: 370,
+      h: 72,
+      label: 'PERSONALIZZA TUTA EVA',
       accent: UITheme.borderViolet,
-      fontSize: 13,
+      fontSize: 20,
       onClick: () => {
         SoundEngine.playSfx('ui_click');
         this.scene.start('ArmoryScene', { returnTo: 'LobbyScene' });
@@ -219,15 +226,15 @@ export class LobbyScene extends Phaser.Scene {
     });
     this.dynamicContainer.add(armoryBtn);
 
-    // 2. Right Panel: Map Selector + Match Rules
     const isAuth = GameSession.isAuthority();
     const s = GameSession.settings;
 
-    const mapHdr = this.add.text(rightX, 68, 'DESTINAZIONE MISSIONE:', {
+    const mapHdr = this.add.text(rightX, 110, 'DESTINAZIONE MISSIONE:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '13px',
+      fontSize: '20px',
       fontStyle: '700',
       color: UITheme.cyan,
+      resolution: 2,
     });
     this.dynamicContainer.add(mapHdr);
 
@@ -236,20 +243,20 @@ export class LobbyScene extends Phaser.Scene {
       { id: 'random', title: 'CASUALE' },
     ];
 
-    const mBtnW = Math.floor((rightW - 18) / 2);
+    const mBtnW = Math.floor((rightW - 22) / 2);
     mapChoices.forEach((mc, idx) => {
       const c = idx % 2;
       const r = Math.floor(idx / 2);
       const selected = s.mapId === mc.id;
       const btn = createSciFiButton(this, {
-        x: rightX + c * (mBtnW + 12) + mBtnW / 2,
-        y: 115 + r * 50,
+        x: rightX + c * (mBtnW + 22) + mBtnW / 2,
+        y: 186 + r * 80,
         w: mBtnW,
-        h: 42,
+        h: 66,
         label: mc.title,
         accent: selected ? UITheme.borderCyan : 0x334155,
         fill: selected ? 0x163452 : UITheme.bgCard,
-        fontSize: 12,
+        fontSize: 19,
         onClick: () => {
           if (!isAuth) return;
           SoundEngine.playSfx('ui_click');
@@ -264,21 +271,22 @@ export class LobbyScene extends Phaser.Scene {
         ? 'Selezione casuale tra Helios-IX, Villa Erebus e Abyss-04.'
         : `${MAPS[s.mapId].subtitle}\n★ ${MAPS[s.mapId].mechanicSummary}`;
 
-    const mapDesc = this.add.text(rightX, 198, activeMapInfo, {
+    const mapDesc = this.add.text(rightX, 318, activeMapInfo, {
       fontFamily: UITheme.fontBody,
-      fontSize: '14px',
+      fontSize: '22px',
       fontStyle: '600',
       color: UITheme.textMuted,
       wordWrap: { width: rightW },
+      resolution: 2,
     });
     this.dynamicContainer.add(mapDesc);
 
-    // Match Parameter Steppers
-    const paramsHdr = this.add.text(rightX, 262, 'PARAMETRI PROTOCOLLO:', {
+    const paramsHdr = this.add.text(rightX, 422, 'PARAMETRI PROTOCOLLO:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '13px',
+      fontSize: '20px',
       fontStyle: '700',
       color: UITheme.amber,
+      resolution: 2,
     });
     this.dynamicContainer.add(paramsHdr);
 
@@ -319,22 +327,23 @@ export class LobbyScene extends Phaser.Scene {
     ];
 
     rows.forEach((row, idx) => {
-      const ry = 294 + idx * 42;
-      const lbl = this.add.text(rightX, ry + 8, row.label, {
+      const ry = 470 + idx * 68;
+      const lbl = this.add.text(rightX, ry + 12, row.label, {
         fontFamily: UITheme.fontBody,
-        fontSize: '16px',
+        fontSize: '25px',
         fontStyle: '600',
-        color: '#e2e8f0',
+        color: '#e8f1ff',
+        resolution: 2,
       });
 
       const valBtn = createSciFiButton(this, {
-        x: rightX + rightW - 65,
-        y: ry + 16,
-        w: 125,
-        h: 34,
+        x: rightX + rightW - 105,
+        y: ry + 26,
+        w: 205,
+        h: 54,
         label: row.value,
         accent: isAuth ? UITheme.borderCyan : 0x475569,
-        fontSize: 13,
+        fontSize: 19,
         onClick: () => {
           if (!isAuth) return;
           SoundEngine.playSfx('ui_click');
@@ -344,17 +353,16 @@ export class LobbyScene extends Phaser.Scene {
       this.dynamicContainer!.add([lbl, valBtn]);
     });
 
-    // Launch Mission Button (Host / Solo) or Waiting Status (Client)
     if (isAuth) {
       const startBtn = createSciFiButton(this, {
         x: rightX + rightW / 2,
-        y: ph - 42,
+        y: ph - 66,
         w: rightW,
-        h: 50,
+        h: 82,
         label: 'AVVIA PROTOCOLLO ECLIPSE ▶',
         accent: 0x38ef7d,
         fill: 0x0b2e26,
-        fontSize: 16,
+        fontSize: 26,
         onClick: () => {
           SoundEngine.playSfx('ui_click');
           GameSession.startMatch();
@@ -363,10 +371,11 @@ export class LobbyScene extends Phaser.Scene {
       this.dynamicContainer.add(startBtn);
     } else {
       const waitTxt = this.add
-        .text(rightX + rightW / 2, ph - 42, 'In attesa che il Comandante avvii la missione...', {
+        .text(rightX + rightW / 2, ph - 66, 'In attesa che il Comandante avvii la missione...', {
           fontFamily: UITheme.fontMono,
-          fontSize: '13px',
+          fontSize: '20px',
           color: UITheme.amber,
+          resolution: 2,
         })
         .setOrigin(0.5);
       this.dynamicContainer.add(waitTxt);

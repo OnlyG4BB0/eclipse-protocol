@@ -38,10 +38,10 @@ export class EndMatchOverlay {
     const root = this.scene.add.container(0, 0).setScrollFactor(0).setDepth(3200);
     this.root = root;
 
-    const bg = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x04060e, 0.95).setInteractive();
+    const bg = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x04060e, 0.96).setInteractive();
 
-    const mw = Math.min(880, w - 36);
-    const mh = Math.min(540, h - 36);
+    const mw = Math.min(1480, w - 60);
+    const mh = Math.min(900, h - 60);
     const mx = w / 2 - mw / 2;
     const my = h / 2 - mh / 2;
 
@@ -66,36 +66,38 @@ export class EndMatchOverlay {
     };
 
     const badge = this.scene.add
-      .text(w / 2, my + 34, localWon ? '★ MISSIONE COMPIUTA ★' : '✕ MISSIONE FALLITA ✕', {
+      .text(w / 2, my + 56, localWon ? '★ MISSIONE COMPIUTA ★' : '✕ MISSIONE FALLITA ✕', {
         fontFamily: UITheme.fontMono,
-        fontSize: '14px',
+        fontSize: '22px',
         fontStyle: '700',
         color: localWon ? '#38ef7d' : '#ff2a6d',
+        resolution: 2,
       })
       .setOrigin(0.5);
 
     const title = this.scene.add
-      .text(w / 2, my + 72, headlineText, {
+      .text(w / 2, my + 114, headlineText, {
         fontFamily: UITheme.fontDisplay,
-        fontSize: '28px',
+        fontSize: '44px',
         fontStyle: '900',
         color: '#ffffff',
+        resolution: 2,
       })
       .setOrigin(0.5);
 
     const sub = this.scene.add
-      .text(w / 2, my + 110, reasonMap[snap.win.reason], {
+      .text(w / 2, my + 172, reasonMap[snap.win.reason], {
         fontFamily: UITheme.fontBody,
-        fontSize: '18px',
+        fontSize: '28px',
         color: UITheme.textMuted,
+        resolution: 2,
       })
       .setOrigin(0.5);
 
     root.add([bg, panel, badge, title, sub]);
 
-    // Full Roster Reveal with Mutated Parasites exposed!
     const cols = Math.min(5, snap.actors.length);
-    const cellW = Math.min(150, (mw - 60) / Math.max(1, cols));
+    const cellW = Math.min(255, (mw - 96) / Math.max(1, cols));
 
     snap.actors.forEach((act, idx) => {
       const row = Math.floor(idx / 5);
@@ -103,29 +105,31 @@ export class EndMatchOverlay {
       const rowCount = Math.min(5, snap.actors.length - row * 5);
       const startX = w / 2 - ((rowCount - 1) * cellW) / 2;
       const cx = startX + col * cellW;
-      const cy = my + 215 + row * 128;
+      const cy = my + 345 + row * 225;
 
       const key = ensureOperativeTextures(this.scene, act.trueLook);
       const roleId = act.revealedRole ?? 'operative';
       const rDef = ROLES[roleId];
-      const sp = this.scene.add.sprite(cx, cy, `${key}_idle_0`).setScale(1.65);
-      sp.play(isEclipseTeam(roleId) ? `${key}_parasite` : `${key}_idle`);
+      const sp = this.scene.add.sprite(cx, cy, `${key}_idle_0`).setScale(2.75);
+      sp.play(isEclipseTeam(roleId) ? `${key}_parasite` : winner === 'crew' ? `${key}_dance` : `${key}_idle`);
 
       const nLbl = this.scene.add
-        .text(cx, cy + 40, act.name, {
+        .text(cx, cy + 72, act.name, {
           fontFamily: UITheme.fontBody,
-          fontSize: '15px',
+          fontSize: '24px',
           fontStyle: '700',
           color: '#f8fafc',
+          resolution: 2,
         })
         .setOrigin(0.5);
 
       const rLbl = this.scene.add
-        .text(cx, cy + 58, rDef.name, {
+        .text(cx, cy + 102, rDef.name, {
           fontFamily: UITheme.fontMono,
-          fontSize: '10px',
+          fontSize: '16px',
           fontStyle: '700',
           color: rDef.color,
+          resolution: 2,
         })
         .setOrigin(0.5);
 
@@ -135,13 +139,13 @@ export class EndMatchOverlay {
     if (isHost) {
       root.add(
         createSciFiButton(this.scene, {
-          x: w / 2 - 125,
-          y: my + mh - 44,
-          w: 220,
-          h: 46,
+          x: w / 2 - 200,
+          y: my + mh - 74,
+          w: 350,
+          h: 74,
           label: 'TORNA IN LOBBY',
           accent: UITheme.borderCyan,
-          fontSize: 14,
+          fontSize: 22,
           onClick: () => {
             SoundEngine.playSfx('ui_click');
             onReturnLobby();
@@ -152,13 +156,13 @@ export class EndMatchOverlay {
 
     root.add(
       createSciFiButton(this.scene, {
-        x: isHost ? w / 2 + 125 : w / 2,
-        y: my + mh - 44,
-        w: 220,
-        h: 46,
+        x: isHost ? w / 2 + 200 : w / 2,
+        y: my + mh - 74,
+        w: 350,
+        h: 74,
         label: 'MENU PRINCIPALE',
         accent: UITheme.borderCrimson,
-        fontSize: 14,
+        fontSize: 22,
         onClick: () => {
           SoundEngine.playSfx('ui_back');
           onExitMenu();

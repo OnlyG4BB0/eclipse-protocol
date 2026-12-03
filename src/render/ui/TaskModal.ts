@@ -34,7 +34,7 @@ export class TaskModal {
     this.root = root;
 
     const backdrop = this.scene.add
-      .rectangle(w / 2, h / 2, w, h, 0x03050c, 0.74)
+      .rectangle(w / 2, h / 2, w, h, 0x03050c, 0.76)
       .setInteractive();
     backdrop.on('pointerdown', () => {
       SoundEngine.playSfx('ui_back');
@@ -42,37 +42,38 @@ export class TaskModal {
       onCancel();
     });
 
-    const mw = Math.min(540, w - 40);
-    const mh = Math.min(390, h - 40);
+    const mw = 920;
+    const mh = 660;
     const mx = w / 2 - mw / 2;
     const my = h / 2 - mh / 2;
 
     const panel = this.scene.add.graphics();
-    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.97);
+    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.98);
     const blocker = this.scene.add.rectangle(w / 2, h / 2, mw, mh, 0x000000, 0).setInteractive();
 
-    const title = this.scene.add
-      .text(mx + 22, my + 18, tpl.title.toUpperCase(), {
-        fontFamily: UITheme.fontDisplay,
-        fontSize: '18px',
-        fontStyle: '800',
-        color: UITheme.cyan,
-      });
-    const sub = this.scene.add.text(mx + 22, my + 42, tpl.subtitle, {
+    const title = this.scene.add.text(mx + 38, my + 28, tpl.title.toUpperCase(), {
+      fontFamily: UITheme.fontDisplay,
+      fontSize: '28px',
+      fontStyle: '900',
+      color: UITheme.cyan,
+      resolution: 2,
+    });
+    const sub = this.scene.add.text(mx + 38, my + 68, tpl.subtitle, {
       fontFamily: UITheme.fontBody,
-      fontSize: '15px',
+      fontSize: '23px',
       fontStyle: '600',
       color: UITheme.textMuted,
+      resolution: 2,
     });
 
     const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 42,
-      y: my + 30,
-      w: 56,
-      h: 34,
+      x: mx + mw - 72,
+      y: my + 50,
+      w: 96,
+      h: 54,
       label: 'ESC',
       accent: UITheme.borderCrimson,
-      fontSize: 12,
+      fontSize: 18,
       onClick: () => {
         SoundEngine.playSfx('ui_back');
         this.close();
@@ -80,7 +81,7 @@ export class TaskModal {
       },
     });
 
-    const body = this.scene.add.container(mx + mw / 2, my + mh / 2 + 22);
+    const body = this.scene.add.container(mx + mw / 2, my + mh / 2 + 36);
     root.add([backdrop, blocker, panel, title, sub, closeBtn, body]);
 
     const succeed = (): void => {
@@ -88,15 +89,16 @@ export class TaskModal {
       const okBanner = this.scene.add
         .text(0, 0, '✓ PROTOCOLLO COMPLETATO', {
           fontFamily: UITheme.fontDisplay,
-          fontSize: '22px',
-          fontStyle: '800',
+          fontSize: '36px',
+          fontStyle: '900',
           color: '#38ef7d',
-          backgroundColor: 'rgba(6, 18, 28, 0.94)',
-          padding: { x: 18, y: 10 },
+          backgroundColor: 'rgba(6, 18, 28, 0.96)',
+          padding: { x: 28, y: 16 },
+          resolution: 2,
         })
         .setOrigin(0.5);
       body.add(okBanner);
-      this.scene.time.delayedCall(450, () => {
+      this.scene.time.delayedCall(460, () => {
         this.close();
         onComplete(taskId);
       });
@@ -137,35 +139,35 @@ export class TaskModal {
       for (const idx of connected) {
         const col = colors[idx]!;
         const rIdx = rightOrder.indexOf(col);
-        const ly = -90 + idx * 60;
-        const ry = -90 + rIdx * 60;
-        cableGfx.lineStyle(6, col, 0.95);
-        cableGfx.lineBetween(-165, ly, 165, ry);
+        const ly = -150 + idx * 100;
+        const ry = -150 + rIdx * 100;
+        cableGfx.lineStyle(10, col, 0.95);
+        cableGfx.lineBetween(-290, ly, 290, ry);
       }
     };
 
     colors.forEach((col, i) => {
-      const ly = -90 + i * 60;
+      const ly = -150 + i * 100;
       const lBtn = this.scene.add
-        .circle(-165, ly, 18, col, 0.9)
-        .setStrokeStyle(3, 0xffffff, 0.5)
+        .circle(-290, ly, 31, col, 0.95)
+        .setStrokeStyle(4, 0xffffff, 0.65)
         .setInteractive({ useHandCursor: true });
       leftNodes.push(lBtn);
 
       lBtn.on('pointerdown', () => {
         if (connected.has(i)) return;
         this.selectedWireLeft = i;
-        leftNodes.forEach((n, idx) => n.setScale(idx === i ? 1.22 : 1));
+        leftNodes.forEach((n, idx) => n.setScale(idx === i ? 1.24 : 1));
         SoundEngine.playSfx('task_tick');
       });
       body.add(lBtn);
     });
 
     rightOrder.forEach((col, rIdx) => {
-      const ry = -90 + rIdx * 60;
+      const ry = -150 + rIdx * 100;
       const rBtn = this.scene.add
-        .circle(165, ry, 18, col, 0.9)
-        .setStrokeStyle(3, 0xffffff, 0.5)
+        .circle(290, ry, 31, col, 0.95)
+        .setStrokeStyle(4, 0xffffff, 0.65)
         .setInteractive({ useHandCursor: true });
 
       rBtn.on('pointerdown', () => {
@@ -187,8 +189,8 @@ export class TaskModal {
   }
 
   private buildOscilloscopeGame(body: Phaser.GameObjects.Container, onWin: () => void): void {
-    const targetFreq = 1 + Math.floor(Math.random() * 4); // 1..4
-    const targetAmp = 2 + Math.floor(Math.random() * 3); // 2..4
+    const targetFreq = 1 + Math.floor(Math.random() * 4);
+    const targetAmp = 2 + Math.floor(Math.random() * 3);
     let curFreq = targetFreq === 2 ? 4 : 2;
     let curAmp = targetAmp === 3 ? 1 : 3;
     let solved = false;
@@ -199,26 +201,24 @@ export class TaskModal {
     const drawWaves = (): void => {
       screen.clear();
       screen.fillStyle(0x060c1a, 1);
-      screen.fillRoundedRect(-200, -110, 400, 145, 6);
-      screen.lineStyle(1.5, 0x1e293b, 1);
-      screen.strokeRoundedRect(-200, -110, 400, 145, 6);
+      screen.fillRoundedRect(-350, -195, 700, 260, 10);
+      screen.lineStyle(2, 0x1e293b, 1);
+      screen.strokeRoundedRect(-350, -195, 700, 260, 10);
 
-      // Target wave (amber)
-      screen.lineStyle(2.5, 0xffb703, 0.65);
+      screen.lineStyle(4, 0xffb703, 0.65);
       screen.beginPath();
-      for (let x = -190; x <= 190; x += 4) {
-        const y = -38 + Math.sin(((x + 190) / 380) * Math.PI * 2 * targetFreq) * (targetAmp * 13);
-        if (x === -190) screen.moveTo(x, y);
+      for (let x = -330; x <= 330; x += 6) {
+        const y = -65 + Math.sin(((x + 330) / 660) * Math.PI * 2 * targetFreq) * (targetAmp * 22);
+        if (x === -330) screen.moveTo(x, y);
         else screen.lineTo(x, y);
       }
       screen.strokePath();
 
-      // Player wave (cyan)
-      screen.lineStyle(3, 0x00f5d4, 1);
+      screen.lineStyle(5, 0x00f5d4, 1);
       screen.beginPath();
-      for (let x = -190; x <= 190; x += 4) {
-        const y = -38 + Math.sin(((x + 190) / 380) * Math.PI * 2 * curFreq) * (curAmp * 13);
-        if (x === -190) screen.moveTo(x, y);
+      for (let x = -330; x <= 330; x += 6) {
+        const y = -65 + Math.sin(((x + 330) / 660) * Math.PI * 2 * curFreq) * (curAmp * 22);
+        if (x === -330) screen.moveTo(x, y);
         else screen.lineTo(x, y);
       }
       screen.strokePath();
@@ -237,25 +237,25 @@ export class TaskModal {
 
     body.add([
       createSciFiButton(this.scene, {
-        x: -105,
-        y: 78,
-        w: 175,
-        h: 44,
+        x: -180,
+        y: 136,
+        w: 300,
+        h: 74,
         label: 'FREQUENZA +',
-        fontSize: 13,
+        fontSize: 21,
         onClick: () => {
           curFreq = (curFreq % 4) + 1;
           check();
         },
       }),
       createSciFiButton(this.scene, {
-        x: 105,
-        y: 78,
-        w: 175,
-        h: 44,
+        x: 180,
+        y: 136,
+        w: 300,
+        h: 74,
         label: 'AMPIEZZA +',
         accent: UITheme.borderAmber,
-        fontSize: 13,
+        fontSize: 21,
         onClick: () => {
           curAmp = (curAmp % 4) + 1;
           check();
@@ -273,11 +273,12 @@ export class TaskModal {
     let step = 0;
 
     const hint = this.scene.add
-      .text(0, -112, `CODICE: ${seq.map((n) => n + 1).join(' - ')}`, {
+      .text(0, -195, `SEQUENZA: ${seq.map((n) => n + 1).join('  -  ')}`, {
         fontFamily: UITheme.fontMono,
-        fontSize: '16px',
+        fontSize: '28px',
         fontStyle: '700',
         color: '#ffb703',
+        resolution: 2,
       })
       .setOrigin(0.5);
     body.add(hint);
@@ -285,19 +286,20 @@ export class TaskModal {
     for (let i = 0; i < 9; i++) {
       const col = (i % 3) - 1;
       const row = Math.floor(i / 3) - 1;
-      const bx = col * 76;
-      const by = row * 62 + 8;
+      const bx = col * 134;
+      const by = row * 108 + 14;
 
       const tile = this.scene.add
-        .rectangle(bx, by, 62, 50, 0x16223b, 0.95)
-        .setStrokeStyle(2, 0x2d436e, 1)
+        .rectangle(bx, by, 110, 88, 0x16223b, 0.96)
+        .setStrokeStyle(3, 0x2d436e, 1)
         .setInteractive({ useHandCursor: true });
       const lbl = this.scene.add
         .text(bx, by, `${i + 1}`, {
           fontFamily: UITheme.fontDisplay,
-          fontSize: '20px',
-          fontStyle: '800',
-          color: '#e2e8f0',
+          fontSize: '34px',
+          fontStyle: '900',
+          color: '#eef6ff',
+          resolution: 2,
         })
         .setOrigin(0.5);
 
@@ -319,24 +321,24 @@ export class TaskModal {
 
   private buildBioPurgeGame(body: Phaser.GameObjects.Container, onWin: () => void): void {
     const chamber = this.scene.add
-      .rectangle(0, -6, 390, 220, 0x07131c, 0.96)
-      .setStrokeStyle(2, 0x38ef7d, 0.7);
+      .rectangle(0, -10, 680, 380, 0x07131c, 0.97)
+      .setStrokeStyle(3, 0x38ef7d, 0.75);
     body.add(chamber);
 
     let remaining = 6;
     for (let i = 0; i < 6; i++) {
-      const sx = -145 + Math.random() * 290;
-      const sy = -80 + Math.random() * 145;
+      const sx = -250 + Math.random() * 500;
+      const sy = -135 + Math.random() * 255;
       const spore = this.scene.add
-        .circle(sx, sy, 19, 0xff2a6d, 0.88)
-        .setStrokeStyle(3, 0xc084fc, 1)
+        .circle(sx, sy, 34, 0xff2a6d, 0.92)
+        .setStrokeStyle(4, 0xc084fc, 1)
         .setInteractive({ useHandCursor: true });
 
       this.scene.tweens.add({
         targets: spore,
-        x: sx + (Math.random() - 0.5) * 36,
-        y: sy + (Math.random() - 0.5) * 36,
-        duration: 900 + Math.random() * 500,
+        x: sx + (Math.random() - 0.5) * 65,
+        y: sy + (Math.random() - 0.5) * 65,
+        duration: 850 + Math.random() * 500,
         yoyo: true,
         repeat: -1,
       });
@@ -348,7 +350,7 @@ export class TaskModal {
           targets: spore,
           scale: 0,
           alpha: 0,
-          duration: 140,
+          duration: 150,
           onComplete: () => {
             spore.destroy();
             remaining--;
@@ -363,27 +365,27 @@ export class TaskModal {
 
   private buildHexShieldGame(body: Phaser.GameObjects.Container, onWin: () => void): void {
     const coords: [number, number][] = [
-      [0, -66],
-      [-64, -33],
-      [64, -33],
+      [0, -116],
+      [-114, -58],
+      [114, -58],
       [0, 0],
-      [-64, 33],
-      [64, 33],
-      [0, 66],
+      [-114, 58],
+      [114, 58],
+      [0, 116],
     ];
     const active = coords.map((_, idx) => idx % 3 === 0);
     let done = false;
 
     coords.forEach(([cx, cy], idx) => {
       const cell = this.scene.add
-        .circle(cx, cy, 26, active[idx] ? 0x00f5d4 : 0x1e293b, 0.9)
-        .setStrokeStyle(2.5, 0x38bdf8, 0.9)
+        .circle(cx, cy, 46, active[idx] ? 0x00f5d4 : 0x1e293b, 0.92)
+        .setStrokeStyle(4, 0x38bdf8, 0.95)
         .setInteractive({ useHandCursor: true });
 
       cell.on('pointerdown', () => {
         if (done) return;
         active[idx] = !active[idx];
-        cell.setFillStyle(active[idx] ? 0x00f5d4 : 0x1e293b, 0.9);
+        cell.setFillStyle(active[idx] ? 0x00f5d4 : 0x1e293b, 0.92);
         SoundEngine.playSfx('task_tick');
         if (active.every(Boolean)) {
           done = true;
@@ -397,27 +399,28 @@ export class TaskModal {
 
   private buildMedScanGame(body: Phaser.GameObjects.Container, onWin: () => void): void {
     const frame = this.scene.add
-      .rectangle(0, -16, 260, 175, 0x071921, 0.95)
-      .setStrokeStyle(2, 0x38ef7d, 0.85);
-    const beam = this.scene.add.rectangle(0, -90, 240, 6, 0x38ef7d, 0.9);
+      .rectangle(0, -24, 460, 300, 0x071921, 0.96)
+      .setStrokeStyle(3, 0x38ef7d, 0.85);
+    const beam = this.scene.add.rectangle(0, -155, 420, 10, 0x38ef7d, 0.95);
     const status = this.scene.add
-      .text(0, 92, 'AVVIA SCANSIONE BIOMETRICA', {
+      .text(0, 165, 'AVVIA SCANSIONE BIOMETRICA', {
         fontFamily: UITheme.fontMono,
-        fontSize: '14px',
+        fontSize: '22px',
         fontStyle: '700',
         color: '#38ef7d',
+        resolution: 2,
       })
       .setOrigin(0.5);
 
     let started = false;
     const btn = createSciFiButton(this.scene, {
       x: 0,
-      y: -16,
-      w: 190,
-      h: 46,
+      y: -24,
+      w: 320,
+      h: 78,
       label: 'SCANSIONA DNA',
       accent: 0x38ef7d,
-      fontSize: 14,
+      fontSize: 22,
       onClick: () => {
         if (started) return;
         started = true;
@@ -427,8 +430,8 @@ export class TaskModal {
 
         this.scene.tweens.add({
           targets: beam,
-          y: 55,
-          duration: 1100,
+          y: 105,
+          duration: 1150,
           yoyo: true,
           onUpdate: (tw) => {
             const pct = Math.min(100, Math.round(tw.totalProgress * 100));

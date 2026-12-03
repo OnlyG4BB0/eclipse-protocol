@@ -9,7 +9,7 @@ export const UITheme = {
   bgVoid: 0x05070f,
   bgPanel: 0x0b1020,
   bgCard: 0x111930,
-  bgCardHover: 0x182444,
+  bgCardHover: 0x1a284b,
   borderSubtle: 0x243456,
   borderCyan: 0x00f5d4,
   borderCrimson: 0xff2a6d,
@@ -21,9 +21,9 @@ export const UITheme = {
   violet: '#a855f7',
   amber: '#ffb703',
   emerald: '#38ef7d',
-  textPrimary: '#e8f1ff',
-  textMuted: '#8ca0bf',
-  textDim: '#566987',
+  textPrimary: '#eef6ff',
+  textMuted: '#99aecb',
+  textDim: '#5b6f8e',
 } as const;
 
 export type SciFiButtonOptions = {
@@ -48,55 +48,49 @@ export function drawSciFiPanel(
   w: number,
   h: number,
   accent: number = UITheme.borderCyan,
-  alpha = 0.92,
+  alpha = 0.93,
   fill: number = UITheme.bgPanel,
 ): void {
   g.clear();
-  // Drop shadow
-  g.fillStyle(0x020308, 0.65);
-  g.fillRoundedRect(x + 4, y + 6, w, h, 8);
+  g.fillStyle(0x020308, 0.7);
+  g.fillRoundedRect(x + 6, y + 8, w, h, 12);
 
-  // Main body
   g.fillStyle(fill, alpha);
-  g.fillRoundedRect(x, y, w, h, 8);
+  g.fillRoundedRect(x, y, w, h, 12);
 
-  // Subtle scanline top highlight
-  g.fillStyle(accent, 0.08);
-  g.fillRoundedRect(x + 2, y + 2, w - 4, Math.min(28, h * 0.25), 6);
+  g.fillStyle(accent, 0.09);
+  g.fillRoundedRect(x + 3, y + 3, w - 6, Math.min(44, h * 0.25), 9);
 
-  // Outer border
-  g.lineStyle(1.5, UITheme.borderSubtle, 0.9);
-  g.strokeRoundedRect(x, y, w, h, 8);
+  g.lineStyle(2, UITheme.borderSubtle, 0.92);
+  g.strokeRoundedRect(x, y, w, h, 12);
 
-  // Glowing tactical corner brackets
-  const len = Math.min(16, w * 0.15, h * 0.3);
-  g.lineStyle(2, accent, 0.95);
-  // Top-left
+  const len = Math.min(26, w * 0.16, h * 0.3);
+  g.lineStyle(3, accent, 0.95);
   g.beginPath();
   g.moveTo(x, y + len);
-  g.lineTo(x, y + 4);
-  g.lineTo(x + 4, y);
+  g.lineTo(x, y + 6);
+  g.lineTo(x + 6, y);
   g.lineTo(x + len, y);
   g.strokePath();
-  // Top-right
+
   g.beginPath();
   g.moveTo(x + w - len, y);
-  g.lineTo(x + w - 4, y);
-  g.lineTo(x + w, y + 4);
+  g.lineTo(x + w - 6, y);
+  g.lineTo(x + w, y + 6);
   g.lineTo(x + w, y + len);
   g.strokePath();
-  // Bottom-left
+
   g.beginPath();
   g.moveTo(x, y + h - len);
-  g.lineTo(x, y + h - 4);
-  g.lineTo(x + 4, y + h);
+  g.lineTo(x, y + h - 6);
+  g.lineTo(x + 6, y + h);
   g.lineTo(x + len, y + h);
   g.strokePath();
-  // Bottom-right
+
   g.beginPath();
   g.moveTo(x + w - len, y + h);
-  g.lineTo(x + w - 4, y + h);
-  g.lineTo(x + w, y + h - 4);
+  g.lineTo(x + w - 6, y + h);
+  g.lineTo(x + w, y + h - 6);
   g.lineTo(x + w, y + h - len);
   g.strokePath();
 }
@@ -109,21 +103,20 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
   const renderState = (hovered: boolean, pressed: boolean): void => {
     bg.clear();
     const fill = hovered ? UITheme.bgCardHover : baseFill;
-    const yOff = pressed ? 2 : 0;
-    bg.fillStyle(0x020308, 0.65);
-    bg.fillRoundedRect(-opts.w / 2 + 2, -opts.h / 2 + 4, opts.w, opts.h, 6);
-    bg.fillStyle(fill, 0.96);
-    bg.fillRoundedRect(-opts.w / 2, -opts.h / 2 + yOff, opts.w, opts.h, 6);
+    const yOff = pressed ? 3 : 0;
+    bg.fillStyle(0x020308, 0.7);
+    bg.fillRoundedRect(-opts.w / 2 + 3, -opts.h / 2 + 6, opts.w, opts.h, 10);
+    bg.fillStyle(fill, 0.97);
+    bg.fillRoundedRect(-opts.w / 2, -opts.h / 2 + yOff, opts.w, opts.h, 10);
     if (hovered) {
-      bg.fillStyle(accent, 0.14);
-      bg.fillRoundedRect(-opts.w / 2 + 2, -opts.h / 2 + 2 + yOff, opts.w - 4, opts.h - 4, 5);
+      bg.fillStyle(accent, 0.16);
+      bg.fillRoundedRect(-opts.w / 2 + 3, -opts.h / 2 + 3 + yOff, opts.w - 6, opts.h - 6, 8);
     }
-    bg.lineStyle(hovered ? 2 : 1.5, hovered ? accent : UITheme.borderSubtle, hovered ? 1 : 0.85);
-    bg.strokeRoundedRect(-opts.w / 2, -opts.h / 2 + yOff, opts.w, opts.h, 6);
+    bg.lineStyle(hovered ? 3 : 2, hovered ? accent : UITheme.borderSubtle, hovered ? 1 : 0.88);
+    bg.strokeRoundedRect(-opts.w / 2, -opts.h / 2 + yOff, opts.w, opts.h, 10);
 
-    // Left accent bar
-    bg.fillStyle(accent, hovered ? 1 : 0.75);
-    bg.fillRoundedRect(-opts.w / 2 + 4, -opts.h / 2 + 6 + yOff, 4, opts.h - 12, 2);
+    bg.fillStyle(accent, hovered ? 1 : 0.82);
+    bg.fillRoundedRect(-opts.w / 2 + 6, -opts.h / 2 + 9 + yOff, 6, opts.h - 18, 3);
   };
 
   renderState(false, false);
@@ -131,22 +124,24 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
   const children: Phaser.GameObjects.GameObject[] = [bg];
 
   const mainText = scene.add
-    .text(4, opts.sublabel ? -7 : 0, opts.label, {
+    .text(6, opts.sublabel ? -11 : 0, opts.label, {
       fontFamily: UITheme.fontDisplay,
-      fontSize: `${opts.fontSize ?? 15}px`,
-      fontStyle: '700',
+      fontSize: `${opts.fontSize ?? 22}px`,
+      fontStyle: '800',
       color: UITheme.textPrimary,
+      resolution: 2,
     })
     .setOrigin(0.5, 0.5);
   children.push(mainText);
 
   if (opts.sublabel) {
     const sub = scene.add
-      .text(4, 11, opts.sublabel, {
+      .text(6, 16, opts.sublabel, {
         fontFamily: UITheme.fontBody,
-        fontSize: '12px',
+        fontSize: '17px',
         fontStyle: '600',
         color: UITheme.textMuted,
+        resolution: 2,
       })
       .setOrigin(0.5, 0.5);
     children.push(sub);
@@ -157,16 +152,26 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
     .setInteractive({ useHandCursor: true });
   children.push(hit);
 
+  const container = scene.add.container(opts.x, opts.y, children);
+
   hit.on('pointerover', () => {
     renderState(true, false);
+    scene.tweens.add({ targets: container, scale: 1.025, duration: 110, ease: 'Quad.easeOut' });
     opts.onHover?.();
   });
-  hit.on('pointerout', () => renderState(false, false));
-  hit.on('pointerdown', () => renderState(true, true));
+  hit.on('pointerout', () => {
+    renderState(false, false);
+    scene.tweens.add({ targets: container, scale: 1, duration: 120, ease: 'Quad.easeOut' });
+  });
+  hit.on('pointerdown', () => {
+    renderState(true, true);
+    container.setScale(0.975);
+  });
   hit.on('pointerup', () => {
     renderState(true, false);
+    container.setScale(1.02);
     opts.onClick();
   });
 
-  return scene.add.container(opts.x, opts.y, children);
+  return container;
 }

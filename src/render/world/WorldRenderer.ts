@@ -9,6 +9,13 @@ function hexCss(num: number): string {
   return `#${num.toString(16).padStart(6, '0')}`;
 }
 
+export type AnimatedWorldItem =
+  | { kind: 'pulse'; obj: Phaser.GameObjects.Arc | Phaser.GameObjects.Ellipse; baseAlpha: number; speed: number }
+  | { kind: 'spin'; obj: Phaser.GameObjects.Graphics | Phaser.GameObjects.Container; speed: number }
+  | { kind: 'reactor_arcs'; gfx: Phaser.GameObjects.Graphics; cx: number; cy: number; r: number; color: number }
+  | { kind: 'led_blink'; rects: Phaser.GameObjects.Rectangle[]; phase: number }
+  | { kind: 'bubble_box'; x: number; y: number; w: number; h: number; color: number; timer: number };
+
 export type BuiltWorld = {
   nav: NavGrid;
   worldW: number;
@@ -20,7 +27,9 @@ export type BuiltWorld = {
   sabotageMarkers: Map<string, Phaser.GameObjects.Container>;
   surveillanceMarker: Phaser.GameObjects.Container;
   emergencyMarker: Phaser.GameObjects.Container;
-  pulseObjs: { obj: Phaser.GameObjects.Arc | Phaser.GameObjects.Ellipse; baseAlpha: number; speed: number }[];
+  animatedItems: AnimatedWorldItem[];
+  ambientTimer: number;
+  updateAnimations: (scene: Phaser.Scene, map: MapDef, clock: number, dt: number) => void;
   destroy: () => void;
 };
 
@@ -139,18 +148,16 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
 
-  // 1. Exterior Void / Cosmos / Abyss Backdrop
   ctx.fillStyle = hexCss(map.wallPalette.voidBg);
   ctx.fillRect(0, 0, worldW, worldH);
 
-  //Deterministic cosmic stars / abyssal plankton in void tiles
   let seed = map.id === 'helios' ? 1337 : map.id === 'erebus' ? 4201 : 9001;
   const rand = (): number => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 460; i++) {
     const sx = Math.floor(rand() * worldW);
     const sy = Math.floor(rand() * worldH);
     const sz = rand() > 0.84 ? 2 : 1;
@@ -169,7 +176,6 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
     return nav.floor[r * map.cols + c] === 1;
   };
 
-  // 2. Render Floors + 2.5D Wall Drop Shadows
   for (let r = 0; r < map.rows; r++) {
     for (let c = 0; c < map.cols; c++) {
       if (!isFloor(c, r)) continue;
@@ -183,7 +189,6 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
         drawFloorTile(ctx, 'corridor_tech', c, r, x, y, 0x162033, 0x131b2c);
       }
 
-      // 2.5D Ambient Occlusion Shadow from north & west walls
       if (!isFloor(c, r - 1)) {
         ctx.fillStyle = 'rgba(2, 4, 12, 0.52)';
         ctx.fillRect(x, y, T, 7);
@@ -197,7 +202,6 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
     }
   }
 
-  // 3. Render 2.5D Walls (any void tile bordering a floor tile in 8-neighborhood)
   const touchesFloor = (c: number, r: number): boolean => {
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
@@ -218,7 +222,6 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
       if (!nearFloor) continue;
 
       if (southIsFloor) {
-        // 2.5D South-facing Wall Elevation (top trim + armored bulkhead face + glowing LED baseboard!)
         ctx.fillStyle = hexCss(map.wallPalette.wallTop);
         ctx.fillRect(x, y, T, 6);
         ctx.fillStyle = hexCss(map.wallPalette.wallTopTrim);
@@ -227,19 +230,16 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
         ctx.fillStyle = hexCss(c % 2 === 0 ? map.wallPalette.wallFace : map.wallPalette.wallFaceDark);
         ctx.fillRect(x, y + 7, T, T - 10);
 
-        // Panel seam & rivets
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.fillRect(x + T - 1, y + 7, 1, T - 10);
         ctx.fillStyle = 'rgba(255,255,255,0.12)';
         ctx.fillRect(x + 3, y + 10, 2, 2);
 
-        // Emissive Baseboard Strip
         ctx.fillStyle = '#090d18';
         ctx.fillRect(x, y + T - 3, T, 3);
         ctx.fillStyle = hexCss(map.wallPalette.baseboard);
         ctx.fillRect(x + 2, y + T - 2, T - 4, 1);
       } else {
-        // Roof / Structural Bulkhead Top
         ctx.fillStyle = hexCss(map.wallPalette.wallTop);
         ctx.fillRect(x, y, T, T);
         if (isFloor(c, r - 1)) {
@@ -258,13 +258,12 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
     }
   }
 
-  // 4. Sensor Laser Strips (for Villa Erebus)
   for (const sens of map.sensors) {
     const sx = sens.col * T;
     const sy = sens.row * T;
     const sw = sens.w * T;
     const sh = sens.h * T;
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
     ctx.fillRect(sx, sy, sw, sh);
     ctx.fillStyle = '#38bdf8';
     if (sens.w >= sens.h) {
@@ -280,7 +279,7 @@ function bakeMapCanvas(map: MapDef, nav: NavGrid): HTMLCanvasElement {
 function createPropObject(
   scene: Phaser.Scene,
   prop: PropDef,
-  pulseObjs: BuiltWorld['pulseObjs'],
+  animatedItems: AnimatedWorldItem[],
 ): Phaser.GameObjects.Container {
   const T = TILE_SIZE;
   const px = prop.col * T;
@@ -291,7 +290,6 @@ function createPropObject(
   const g = scene.add.graphics();
   const children: Phaser.GameObjects.GameObject[] = [g];
 
-  // Soft ground shadow
   if (prop.kind !== 'window_pano' && prop.kind !== 'med_scanner') {
     g.fillStyle(0x02040a, 0.52);
     g.fillRoundedRect(3, 5, pw, ph, 5);
@@ -299,75 +297,127 @@ function createPropObject(
 
   switch (prop.kind) {
     case 'window_pano': {
-      // Panoramic armored viewport embedded on the north wall face!
       g.fillStyle(0x050816, 0.96);
       g.fillRoundedRect(0, -T + 8, pw, T - 10, 3);
       g.fillStyle(0x38bdf8, 0.22);
       g.fillRect(3, -T + 10, pw - 6, 4);
-      g.fillStyle(0xff2a6d, 0.55);
-      g.fillCircle(pw * 0.72, -T + 14, 3.5);
-      g.fillStyle(0x050816, 1);
-      g.fillCircle(pw * 0.72 + 1, -T + 14, 2.5);
+      const flare = scene.add.circle(pw * 0.72, -T + 14, 5, 0xff2a6d, 0.65);
+      const disc = scene.add.circle(pw * 0.72 + 1, -T + 14, 3.2, 0x050816, 1);
       g.lineStyle(2, 0x475569, 1);
       g.strokeRoundedRect(0, -T + 8, pw, T - 10, 3);
+      children.push(flare, disc);
+      animatedItems.push({ kind: 'pulse', obj: flare, baseAlpha: 0.55, speed: 2.8 });
       break;
     }
     case 'holo_table': {
+      const accent = prop.glowColor ?? 0x00f5d4;
       g.fillStyle(0x1e293b, 1);
       g.fillRoundedRect(0, 4, pw, ph - 4, 10);
       g.fillStyle(0x334155, 1);
       g.fillRoundedRect(4, 2, pw - 8, ph - 10, 8);
-      g.lineStyle(2, prop.glowColor ?? 0x00f5d4, 0.85);
+      g.lineStyle(2, accent, 0.85);
       g.strokeRoundedRect(6, 5, pw - 12, ph - 16, 6);
 
-      const holo = scene.add.ellipse(pw / 2, ph / 2 - 3, pw * 0.56, ph * 0.42, prop.glowColor ?? 0x00f5d4, 0.28);
-      children.push(holo);
-      pulseObjs.push({ obj: holo, baseAlpha: 0.28, speed: 3.2 });
+      // Rotating wireframe holographic station ring hovering over table!
+      const holo = scene.add.ellipse(pw / 2, ph / 2 - 4, pw * 0.58, ph * 0.44, accent, 0.22);
+      const spinner = scene.add.graphics({ x: pw / 2, y: ph / 2 - 8 });
+      spinner.lineStyle(1.8, accent, 0.9);
+      spinner.strokeCircle(0, 0, 16);
+      spinner.lineBetween(-16, 0, 16, 0);
+      spinner.lineBetween(0, -16, 0, 16);
+      spinner.fillStyle(0xffffff, 0.9);
+      spinner.fillCircle(0, 0, 3);
+
+      children.push(holo, spinner);
+      animatedItems.push({ kind: 'pulse', obj: holo, baseAlpha: 0.24, speed: 3.4 });
+      animatedItems.push({ kind: 'spin', obj: spinner, speed: 1.25 });
       break;
     }
     case 'reactor_core': {
+      const accent = prop.glowColor ?? 0xa855f7;
+      const rad = Math.min(pw, ph) * 0.46;
       g.fillStyle(0x111827, 1);
-      g.fillCircle(pw / 2, ph / 2, Math.min(pw, ph) * 0.46);
+      g.fillCircle(pw / 2, ph / 2, rad);
       g.lineStyle(3, 0x475569, 1);
-      g.strokeCircle(pw / 2, ph / 2, Math.min(pw, ph) * 0.46);
-      const core = scene.add.circle(pw / 2, ph / 2, Math.min(pw, ph) * 0.28, prop.glowColor ?? 0xa855f7, 0.78);
-      const inner = scene.add.circle(pw / 2, ph / 2, Math.min(pw, ph) * 0.14, 0xffffff, 0.9);
-      children.push(core, inner);
-      pulseObjs.push({ obj: core, baseAlpha: 0.65, speed: 5.0 });
+      g.strokeCircle(pw / 2, ph / 2, rad);
+
+      // Counter-spinning plasma containment rings + crackling arcs!
+      const ringA = scene.add.graphics({ x: pw / 2, y: ph / 2 });
+      ringA.lineStyle(2.5, accent, 0.85);
+      ringA.beginPath();
+      ringA.arc(0, 0, rad * 0.78, 0, Math.PI * 1.35);
+      ringA.strokePath();
+
+      const ringB = scene.add.graphics({ x: pw / 2, y: ph / 2 });
+      ringB.lineStyle(2, 0x38bdf8, 0.85);
+      ringB.beginPath();
+      ringB.arc(0, 0, rad * 0.56, Math.PI * 0.4, Math.PI * 1.75);
+      ringB.strokePath();
+
+      const core = scene.add.circle(pw / 2, ph / 2, rad * 0.42, accent, 0.82);
+      const inner = scene.add.circle(pw / 2, ph / 2, rad * 0.2, 0xffffff, 0.95);
+      const arcs = scene.add.graphics();
+
+      children.push(ringA, ringB, core, inner, arcs);
+      animatedItems.push({ kind: 'spin', obj: ringA, speed: 2.1 });
+      animatedItems.push({ kind: 'spin', obj: ringB, speed: -2.8 });
+      animatedItems.push({ kind: 'pulse', obj: core, baseAlpha: 0.68, speed: 5.5 });
+      animatedItems.push({ kind: 'reactor_arcs', gfx: arcs, cx: pw / 2, cy: ph / 2, r: rad * 0.85, color: accent });
       break;
     }
     case 'cryo_pod': {
+      const accent = prop.glowColor ?? 0x00f5d4;
       g.fillStyle(0x1e293b, 1);
       g.fillRoundedRect(2, 0, pw - 4, ph, 8);
-      g.fillStyle(prop.glowColor ?? 0x00f5d4, 0.35);
+      g.fillStyle(accent, 0.35);
       g.fillRoundedRect(6, 6, pw - 12, ph - 16, 6);
       g.fillStyle(0xe2e8f0, 0.55);
       g.fillRect(8, 10, 4, ph - 26);
       g.lineStyle(2, 0x64748b, 1);
       g.strokeRoundedRect(2, 0, pw - 4, ph, 8);
+      animatedItems.push({
+        kind: 'bubble_box',
+        x: px + 10,
+        y: py + ph - 16,
+        w: pw - 20,
+        h: ph - 22,
+        color: accent,
+        timer: Math.random() * 0.8,
+      });
       break;
     }
     case 'med_scanner': {
       g.fillStyle(0x0f172a, 0.9);
       g.fillEllipse(pw / 2, ph / 2, pw - 4, ph - 8);
-      g.lineStyle(2, 0x38ef7d, 0.75);
+      g.lineStyle(2, 0x38ef7d, 0.8);
       g.strokeEllipse(pw / 2, ph / 2, pw - 8, ph - 12);
-      const pad = scene.add.ellipse(pw / 2, ph / 2, pw * 0.5, ph * 0.45, 0x38ef7d, 0.2);
-      children.push(pad);
-      pulseObjs.push({ obj: pad, baseAlpha: 0.2, speed: 2.6 });
+      const pad = scene.add.ellipse(pw / 2, ph / 2, pw * 0.56, ph * 0.48, 0x38ef7d, 0.24);
+      const cross = scene.add.graphics({ x: pw / 2, y: ph / 2 });
+      cross.lineStyle(1.5, 0x38ef7d, 0.7);
+      cross.lineBetween(-10, 0, 10, 0);
+      cross.lineBetween(0, -10, 0, 10);
+      children.push(pad, cross);
+      animatedItems.push({ kind: 'pulse', obj: pad, baseAlpha: 0.24, speed: 3.1 });
+      animatedItems.push({ kind: 'spin', obj: cross, speed: 0.9 });
       break;
     }
     case 'console_wide': {
+      const accent = prop.glowColor ?? 0x00f5d4;
       g.fillStyle(0x1e293b, 1);
       g.fillRoundedRect(0, 2, pw, ph - 2, 5);
       g.fillStyle(0x334155, 1);
       g.fillRoundedRect(2, 0, pw - 4, ph - 10, 4);
       const screens = Math.max(2, Math.floor(pw / 26));
       const sw = (pw - 12) / screens;
+      const leds: Phaser.GameObjects.Rectangle[] = [];
       for (let i = 0; i < screens; i++) {
-        g.fillStyle(prop.glowColor ?? 0x00f5d4, 0.75);
+        g.fillStyle(accent, 0.75);
         g.fillRoundedRect(6 + i * sw + 2, 4, sw - 4, Math.min(14, ph - 18), 2);
+        const bar = scene.add.rectangle(6 + i * sw + 8, 9, Math.max(6, sw - 16), 3, 0xffffff, 0.85).setOrigin(0, 0.5);
+        leds.push(bar);
+        children.push(bar);
       }
+      animatedItems.push({ kind: 'led_blink', rects: leds, phase: Math.random() * 10 });
       break;
     }
     case 'server_rack': {
@@ -375,12 +425,14 @@ function createPropObject(
       g.fillRoundedRect(0, 0, pw, ph, 4);
       g.lineStyle(1.5, 0x334155, 1);
       g.strokeRoundedRect(0, 0, pw, ph, 4);
+      const leds: Phaser.GameObjects.Rectangle[] = [];
       for (let x = 6; x < pw - 6; x += 10) {
-        g.fillStyle(0x38bdf8, 0.85);
-        g.fillRect(x, 6, 4, 2);
-        g.fillStyle(0xffb703, 0.85);
-        g.fillRect(x, 12, 3, 2);
+        const l1 = scene.add.rectangle(x, 7, 4, 2, 0x38bdf8, 0.95).setOrigin(0, 0.5);
+        const l2 = scene.add.rectangle(x, 14, 3, 2, 0xffb703, 0.95).setOrigin(0, 0.5);
+        leds.push(l1, l2);
+        children.push(l1, l2);
       }
+      animatedItems.push({ kind: 'led_blink', rects: leds, phase: Math.random() * 10 });
       break;
     }
     case 'cargo_crate': {
@@ -399,12 +451,15 @@ function createPropObject(
       g.fillRoundedRect(0, 0, pw, ph, 4);
       g.fillStyle(0xf59e0b, 0.9);
       g.fillRect(4, 3, pw - 8, 4);
+      const leds: Phaser.GameObjects.Rectangle[] = [];
       for (let x = 8; x < pw - 8; x += 14) {
         g.fillStyle(0x0f172a, 1);
         g.fillRect(x, 11, 8, ph - 16);
-        g.fillStyle(0x38ef7d, 0.9);
-        g.fillRect(x + 2, 14, 4, 4);
+        const diode = scene.add.rectangle(x + 4, 16, 4, 4, 0x38ef7d, 0.95);
+        leds.push(diode);
+        children.push(diode);
       }
+      animatedItems.push({ kind: 'led_blink', rects: leds, phase: Math.random() * 10 });
       break;
     }
     case 'bookshelf_arcane': {
@@ -412,7 +467,7 @@ function createPropObject(
       g.fillRoundedRect(0, 0, pw, ph, 3);
       const colors = [0xf59e0b, 0xa855f7, 0x38bdf8, 0xf43f5e, 0x38ef7d];
       for (let x = 5; x < pw - 6; x += 7) {
-        g.fillStyle(colors[x % colors.length]!, 0.8);
+        g.fillStyle(colors[x % colors.length]!, 0.85);
         g.fillRect(x, 5, 4, 12);
         g.fillRect(x, 22, 4, 12);
       }
@@ -421,24 +476,45 @@ function createPropObject(
       break;
     }
     case 'bio_vat': {
+      const accent = prop.glowColor ?? 0x38ef7d;
       g.fillStyle(0x132a2e, 1);
       g.fillCircle(pw / 2, ph / 2, Math.min(pw, ph) * 0.45);
-      const vat = scene.add.circle(pw / 2, ph / 2, Math.min(pw, ph) * 0.34, prop.glowColor ?? 0x38ef7d, 0.5);
+      const vat = scene.add.circle(pw / 2, ph / 2, Math.min(pw, ph) * 0.34, accent, 0.55);
       children.push(vat);
-      pulseObjs.push({ obj: vat, baseAlpha: 0.45, speed: 2.8 });
+      animatedItems.push({ kind: 'pulse', obj: vat, baseAlpha: 0.48, speed: 3.2 });
+      animatedItems.push({
+        kind: 'bubble_box',
+        x: px + pw * 0.28,
+        y: py + ph * 0.72,
+        w: pw * 0.44,
+        h: ph * 0.45,
+        color: accent,
+        timer: Math.random(),
+      });
       g.lineStyle(2.5, 0x475569, 1);
       g.strokeCircle(pw / 2, ph / 2, Math.min(pw, ph) * 0.45);
       break;
     }
     case 'sonar_dish': {
+      const rad = Math.min(pw, ph) * 0.38;
       g.fillStyle(0x0f2436, 1);
       g.fillRoundedRect(0, 2, pw, ph - 2, 10);
       g.lineStyle(2, 0x00f5d4, 0.8);
-      g.strokeCircle(pw / 2, ph / 2, Math.min(pw, ph) * 0.36);
-      g.strokeCircle(pw / 2, ph / 2, Math.min(pw, ph) * 0.18);
-      const ping = scene.add.circle(pw / 2, ph / 2, Math.min(pw, ph) * 0.32, 0x00f5d4, 0.24);
-      children.push(ping);
-      pulseObjs.push({ obj: ping, baseAlpha: 0.24, speed: 4.0 });
+      g.strokeCircle(pw / 2, ph / 2, rad);
+      g.strokeCircle(pw / 2, ph / 2, rad * 0.5);
+
+      // Rotating live acoustic sweep arm!
+      const sweep = scene.add.graphics({ x: pw / 2, y: ph / 2 });
+      sweep.lineStyle(2.5, 0x00f5d4, 0.95);
+      sweep.lineBetween(0, 0, rad, 0);
+      sweep.fillStyle(0x00f5d4, 0.22);
+      sweep.slice(0, 0, rad, -0.55, 0, false);
+      sweep.fillPath();
+
+      const ping = scene.add.circle(pw / 2, ph / 2, rad * 0.82, 0x00f5d4, 0.22);
+      children.push(ping, sweep);
+      animatedItems.push({ kind: 'pulse', obj: ping, baseAlpha: 0.22, speed: 4.0 });
+      animatedItems.push({ kind: 'spin', obj: sweep, speed: 2.2 });
       break;
     }
     case 'pillar_25d': {
@@ -464,16 +540,14 @@ function drawDoorState(g: Phaser.GameObjects.Graphics, door: DoorDef, closed: bo
   const h = door.h * T;
 
   if (!closed) {
-    // Subtle threshold tracks when open
     g.fillStyle(0x334155, 0.45);
     g.fillRect(x, y, w, h);
     return;
   }
 
-  // Heavy sealed bulkhead with hazard beacon!
   g.fillStyle(0x0f172a, 0.98);
   g.fillRect(x, y, w, h);
-  g.fillStyle(0xef4444, 0.85);
+  g.fillStyle(0xef4444, 0.88);
   if (door.orientation === 'h') {
     for (let sx = x + 4; sx < x + w - 6; sx += 14) {
       g.fillRect(sx, y + 4, 8, h - 8);
@@ -494,7 +568,7 @@ function makeWorldBadge(
   color: number,
   symbol: string,
 ): Phaser.GameObjects.Container {
-  const ring = scene.add.circle(0, 0, 11, color, 0.22).setStrokeStyle(1.8, color, 0.95);
+  const ring = scene.add.circle(0, 0, 12, color, 0.22).setStrokeStyle(2, color, 0.95);
   const txt = scene.add
     .text(0, 0, symbol, {
       fontFamily: UITheme.fontMono,
@@ -503,14 +577,15 @@ function makeWorldBadge(
       color: '#ffffff',
       stroke: '#05070f',
       strokeThickness: 3,
+      resolution: 2,
     })
     .setOrigin(0.5);
   const c = scene.add.container(x, y, [ring, txt]);
   c.setDepth(240);
   scene.tweens.add({
     targets: c,
-    y: y - 4,
-    duration: 750,
+    y: y - 5,
+    duration: 720,
     yoyo: true,
     repeat: -1,
     ease: 'Sine.easeInOut',
@@ -525,7 +600,7 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
   const worldW = map.cols * T;
   const worldH = map.rows * T;
 
-  const bakedKey = `baked_map_${map.id}_v1`;
+  const bakedKey = `baked_map_${map.id}_v2`;
   if (!scene.textures.exists(bakedKey)) {
     const canvas = bakeMapCanvas(map, nav);
     const tex = scene.textures.addCanvas(bakedKey, canvas);
@@ -536,7 +611,6 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
   const baseImg = scene.add.image(0, 0, bakedKey).setOrigin(0, 0).setDepth(1);
   created.push(baseImg);
 
-  // Subtle floor room labels
   for (const rm of map.rooms) {
     const cx = (rm.col + rm.w * 0.5) * T;
     const cy = (rm.row + rm.h - 1.3) * T;
@@ -546,16 +620,17 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
         fontSize: '10px',
         fontStyle: '700',
         color: '#94a3b8',
+        resolution: 2,
       })
       .setOrigin(0.5)
-      .setAlpha(0.32)
+      .setAlpha(0.34)
       .setDepth(5);
     created.push(lbl);
   }
 
-  const pulseObjs: BuiltWorld['pulseObjs'] = [];
+  const animatedItems: AnimatedWorldItem[] = [];
   for (const prop of map.props) {
-    created.push(createPropObject(scene, prop, pulseObjs));
+    created.push(createPropObject(scene, prop, animatedItems));
   }
 
   // Vents
@@ -567,7 +642,7 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
     created.push(img);
   }
 
-  // CCTV Cameras
+  // CCTV Cameras with gentle horizontal pan!
   const cameraSprites: Phaser.GameObjects.Image[] = [];
   for (const cam of map.cameras) {
     const pos = tileCenter(cam.col, cam.row);
@@ -585,7 +660,6 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
     created.push(dg);
   }
 
-  // Task Beacons (visibility toggled based on local player's assigned tasks)
   const taskMarkers = new Map<string, Phaser.GameObjects.Container>();
   for (const t of map.tasks) {
     const pos = tileCenter(t.col, t.row);
@@ -595,7 +669,6 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
     created.push(marker);
   }
 
-  // Sabotage Markers
   const sabotageMarkers = new Map<string, Phaser.GameObjects.Container>();
   for (const s of map.sabotages) {
     const pos = tileCenter(s.col, s.row);
@@ -605,17 +678,15 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
     created.push(marker);
   }
 
-  // Surveillance Marker
   const survPos = tileCenter(map.surveillance.col, map.surveillance.row);
   const surveillanceMarker = makeWorldBadge(scene, survPos.x, survPos.y - 12, 0x38bdf8, '◉');
   created.push(surveillanceMarker);
 
-  // Emergency Button Marker
   const emPos = tileCenter(map.emergencyPos[0], map.emergencyPos[1]);
   const emergencyMarker = makeWorldBadge(scene, emPos.x, emPos.y - 14, 0xff2a6d, '★');
   created.push(emergencyMarker);
 
-  return {
+  const worldObj: BuiltWorld = {
     nav,
     worldW,
     worldH,
@@ -626,16 +697,148 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
     sabotageMarkers,
     surveillanceMarker,
     emergencyMarker,
-    pulseObjs,
+    animatedItems,
+    ambientTimer: 0,
+    updateAnimations(sc, mapDef, clock, dt) {
+      // 1. Update animated props (spinning holograms, plasma arcs, LED blinks, cryo bubbles)
+      for (const item of this.animatedItems) {
+        if (item.kind === 'pulse') {
+          item.obj.setAlpha(item.baseAlpha + Math.sin(clock * item.speed) * 0.14);
+        } else if (item.kind === 'spin') {
+          item.obj.rotation += item.speed * dt;
+        } else if (item.kind === 'reactor_arcs') {
+          item.gfx.clear();
+          if (Math.sin(clock * 14) > -0.25) {
+            item.gfx.lineStyle(1.6, 0xe9d5ff, 0.9);
+            const a1 = clock * 4.5;
+            const a2 = a1 + 1.1;
+            const x1 = item.cx + Math.cos(a1) * item.r;
+            const y1 = item.cy + Math.sin(a1) * item.r;
+            const mx = item.cx + Math.cos((a1 + a2) * 0.5) * (item.r * 0.55);
+            const my = item.cy + Math.sin((a1 + a2) * 0.5) * (item.r * 0.55);
+            const x2 = item.cx + Math.cos(a2) * item.r;
+            const y2 = item.cy + Math.sin(a2) * item.r;
+            item.gfx.lineBetween(x1, y1, mx, my);
+            item.gfx.lineBetween(mx, my, x2, y2);
+          }
+        } else if (item.kind === 'led_blink') {
+          item.rects.forEach((rect, idx) => {
+            const on = Math.sin(clock * 4.2 + item.phase + idx * 1.9) > -0.15;
+            rect.setAlpha(on ? 0.95 : 0.18);
+          });
+        } else if (item.kind === 'bubble_box') {
+          item.timer -= dt;
+          if (item.timer <= 0) {
+            item.timer = 0.55 + Math.random() * 0.85;
+            const bx = item.x + Math.random() * item.w;
+            const by = item.y;
+            const b = sc.add.image(bx, by, 'fx_bubble').setTint(item.color).setScale(0.75).setDepth(215);
+            sc.tweens.add({
+              targets: b,
+              y: by - item.h,
+              alpha: 0,
+              duration: 950,
+              onComplete: () => b.destroy(),
+            });
+          }
+        }
+      }
+
+      // 2. Smoothly sweep security cameras back & forth
+      this.cameraSprites.forEach((cam, idx) => {
+        cam.rotation = Math.sin(clock * 1.4 + idx * 1.7) * 0.28;
+      });
+
+      // 3. Ambient map-specific atmosphere particles (shooting stars / arcane spores / deep-sea bubbles + steam!)
+      this.ambientTimer -= dt;
+      if (this.ambientTimer <= 0) {
+        this.ambientTimer = 0.36;
+        const cam = sc.cameras.main;
+        const vx = cam.worldView.x + Math.random() * cam.worldView.width;
+        const vy = cam.worldView.y + Math.random() * cam.worldView.height;
+
+        if (mapDef.backdrop === 'deep_abyss') {
+          const b = sc.add.image(vx, vy + 30, 'fx_bubble').setAlpha(0.55).setScale(0.9 + Math.random() * 0.6).setDepth(245);
+          sc.tweens.add({
+            targets: b,
+            y: vy - 65,
+            x: vx + (Math.random() - 0.5) * 24,
+            alpha: 0,
+            duration: 1800,
+            onComplete: () => b.destroy(),
+          });
+        } else if (mapDef.backdrop === 'gothic_storm') {
+          const mote = sc.add
+            .image(vx, vy, 'fx_spark')
+            .setTint(Math.random() > 0.5 ? 0xc084fc : 0x38ef7d)
+            .setAlpha(0.65)
+            .setScale(0.75)
+            .setDepth(245);
+          sc.tweens.add({
+            targets: mote,
+            y: vy - 34,
+            x: vx + (Math.random() - 0.5) * 32,
+            alpha: 0,
+            duration: 1500,
+            onComplete: () => mote.destroy(),
+          });
+        } else {
+          // Helios-IX drifting cosmic dust & shooting star streaks
+          const star = sc.add
+            .image(vx, vy, 'fx_pixel')
+            .setTint(Math.random() > 0.7 ? 0x00f5d4 : 0x93c5fd)
+            .setAlpha(0.6)
+            .setScale(1.1)
+            .setDepth(245);
+          sc.tweens.add({
+            targets: star,
+            x: vx + 38,
+            y: vy + 14,
+            alpha: 0,
+            duration: 1100,
+            onComplete: () => star.destroy(),
+          });
+        }
+      }
+    },
     destroy: () => {
       for (const obj of created) obj.destroy();
     },
   };
+
+  return worldObj;
 }
 
-export function updateWorldDoors(world: BuiltWorld, map: MapDef, closedDoorIds: ReadonlySet<string>): void {
+export function updateWorldDoors(
+  scene: Phaser.Scene,
+  world: BuiltWorld,
+  map: MapDef,
+  closedDoorIds: ReadonlySet<string>,
+  prevClosed: ReadonlySet<string>,
+): void {
   for (const d of map.doors) {
     const g = world.doorGraphics.get(d.id);
-    if (g) drawDoorState(g, d, closedDoorIds.has(d.id));
+    const isNowClosed = closedDoorIds.has(d.id);
+    if (g) drawDoorState(g, d, isNowClosed);
+
+    // Emit slam smoke burst when a blast door seals shut!
+    if (isNowClosed && !prevClosed.has(d.id)) {
+      const cx = (d.col + d.w * 0.5) * TILE_SIZE;
+      const cy = (d.row + d.h * 0.5) * TILE_SIZE;
+      for (let i = 0; i < 6; i++) {
+        const puff = scene.add
+          .image(cx + (Math.random() - 0.5) * 28, cy + (Math.random() - 0.5) * 16, 'fx_pixel')
+          .setTint(0xff4d7d)
+          .setScale(1.6)
+          .setDepth(250);
+        scene.tweens.add({
+          targets: puff,
+          y: puff.y - 18,
+          alpha: 0,
+          duration: 380,
+          onComplete: () => puff.destroy(),
+        });
+      }
+    }
   }
 }

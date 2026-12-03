@@ -35,37 +35,38 @@ export class SurveillanceModal {
     const root = this.scene.add.container(0, 0).setScrollFactor(0).setDepth(2220);
     this.root = root;
 
-    const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x02040a, 0.78).setInteractive();
+    const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x02040a, 0.8).setInteractive();
     backdrop.on('pointerdown', () => {
       SoundEngine.playSfx('ui_back');
       this.close();
       onClose();
     });
 
-    const mw = Math.min(640, w - 36);
-    const mh = Math.min(430, h - 36);
+    const mw = 1140;
+    const mh = 760;
     const mx = w / 2 - mw / 2;
     const my = h / 2 - mh / 2;
 
     const panel = this.scene.add.graphics();
-    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.97);
+    drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCyan, 0.98);
     const blocker = this.scene.add.rectangle(w / 2, h / 2, mw, mh, 0, 0).setInteractive();
 
-    const title = this.scene.add.text(mx + 22, my + 18, `${map.surveillance.label.toUpperCase()} // LIVE FEED`, {
+    const title = this.scene.add.text(mx + 36, my + 28, `${map.surveillance.label.toUpperCase()} // LIVE FEED`, {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '18px',
-      fontStyle: '800',
+      fontSize: '28px',
+      fontStyle: '900',
       color: UITheme.cyan,
+      resolution: 2,
     });
 
     const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 42,
-      y: my + 30,
-      w: 56,
-      h: 34,
+      x: mx + mw - 72,
+      y: my + 50,
+      w: 96,
+      h: 54,
       label: 'ESC',
       accent: UITheme.borderCrimson,
-      fontSize: 12,
+      fontSize: 18,
       onClick: () => {
         SoundEngine.playSfx('ui_back');
         this.close();
@@ -80,9 +81,8 @@ export class SurveillanceModal {
 
   refresh(snap: PublicSnapshot, mw?: number, mh?: number): void {
     if (!this.root || !this.dynamicLayer) return;
-    const { width: sw, height: sh } = this.scene.scale;
-    const w = mw ?? Math.min(640, sw - 36);
-    const h = mh ?? Math.min(430, sh - 36);
+    const w = mw ?? 1140;
+    const h = mh ?? 760;
 
     this.dynamicLayer.removeAll(true);
     const map = MAPS[snap.mapId];
@@ -91,9 +91,10 @@ export class SurveillanceModal {
       const err = this.scene.add
         .text(w / 2, h / 2, '⚠ SEGNALE INTERROTTO DA JAMMING COMUNICAZIONI', {
           fontFamily: UITheme.fontMono,
-          fontSize: '16px',
+          fontSize: '24px',
           fontStyle: '700',
           color: UITheme.crimson,
+          resolution: 2,
         })
         .setOrigin(0.5);
       this.dynamicLayer.add(err);
@@ -101,121 +102,118 @@ export class SurveillanceModal {
     }
 
     if (map.surveillance.kind === 'cctv') {
-      // 2x2 Live Optical Radar Feeds for HELIOS-IX!
-      const padX = 22;
-      const padY = 62;
-      const cw = (w - padX * 2 - 16) / 2;
-      const ch = (h - padY - 22 - 14) / 2;
+      const padX = 36;
+      const padY = 104;
+      const cw = (w - padX * 2 - 24) / 2;
+      const ch = (h - padY - 36 - 22) / 2;
 
       map.cameras.forEach((cam, idx) => {
         const col = idx % 2;
         const row = Math.floor(idx / 2);
-        const fx = padX + col * (cw + 16);
-        const fy = padY + row * (ch + 14);
+        const fx = padX + col * (cw + 24);
+        const fy = padY + row * (ch + 22);
 
         const g = this.scene.add.graphics();
         g.fillStyle(0x06101c, 0.96);
-        g.fillRoundedRect(fx, fy, cw, ch, 6);
-        g.lineStyle(1.5, 0x1e3a5f, 1);
-        g.strokeRoundedRect(fx, fy, cw, ch, 6);
-        // Crosshair
-        g.lineStyle(1, 0x00f5d4, 0.18);
-        g.lineBetween(fx + cw / 2 - 16, fy + ch / 2, fx + cw / 2 + 16, fy + ch / 2);
-        g.lineBetween(fx + cw / 2, fy + ch / 2 - 16, fx + cw / 2, fy + ch / 2 + 16);
+        g.fillRoundedRect(fx, fy, cw, ch, 10);
+        g.lineStyle(2, 0x1e3a5f, 1);
+        g.strokeRoundedRect(fx, fy, cw, ch, 10);
+        g.lineStyle(1.5, 0x00f5d4, 0.22);
+        g.lineBetween(fx + cw / 2 - 24, fy + ch / 2, fx + cw / 2 + 24, fy + ch / 2);
+        g.lineBetween(fx + cw / 2, fy + ch / 2 - 24, fx + cw / 2, fy + ch / 2 + 24);
 
         const camPos = tileCenter(cam.col, cam.row);
-        const scale = 0.34;
+        const scale = 0.58;
 
-        // Plot live operatives within camera FOV (240px)
         for (const act of snap.actors) {
           if (!act.alive || act.inVent || act.cloaked) continue;
           const dx = act.x - camPos.x;
           const dy = act.y - camPos.y;
-          if (Math.abs(dx) < 230 && Math.abs(dy) < 165) {
+          if (Math.abs(dx) < 235 && Math.abs(dy) < 170) {
             const suitHex = Phaser.Display.Color.HexStringToColor(getSuitColor(act.displayLook.suit).primary).color;
             g.fillStyle(suitHex, 1);
-            g.fillCircle(fx + cw / 2 + dx * scale, fy + ch / 2 + dy * scale, 6);
-            g.lineStyle(1.5, 0xffffff, 0.8);
-            g.strokeCircle(fx + cw / 2 + dx * scale, fy + ch / 2 + dy * scale, 6);
+            g.fillCircle(fx + cw / 2 + dx * scale, fy + ch / 2 + dy * scale, 10);
+            g.lineStyle(2.5, 0xffffff, 0.85);
+            g.strokeCircle(fx + cw / 2 + dx * scale, fy + ch / 2 + dy * scale, 10);
           }
         }
-        // Plot corpses in camera FOV!
         for (const body of snap.bodies) {
           const dx = body.x - camPos.x;
           const dy = body.y - camPos.y;
-          if (Math.abs(dx) < 230 && Math.abs(dy) < 165) {
+          if (Math.abs(dx) < 235 && Math.abs(dy) < 170) {
             g.fillStyle(0xff2a6d, 1);
-            g.fillRect(fx + cw / 2 + dx * scale - 5, fy + ch / 2 + dy * scale - 3, 10, 6);
+            g.fillRect(fx + cw / 2 + dx * scale - 9, fy + ch / 2 + dy * scale - 5, 18, 10);
           }
         }
 
-        const lbl = this.scene.add.text(fx + 10, fy + 8, `● REC  ${cam.name}`, {
+        const lbl = this.scene.add.text(fx + 16, fy + 14, `● REC  ${cam.name}`, {
           fontFamily: UITheme.fontMono,
-          fontSize: '11px',
+          fontSize: '18px',
           fontStyle: '700',
           color: '#38ef7d',
+          resolution: 2,
         });
         this.dynamicLayer!.add([g, lbl]);
       });
     } else if (map.surveillance.kind === 'motion_log') {
-      // Villa Erebus Laser Sensor Chronological Feed
-      const info = this.scene.add.text(24, 58, 'REGISTRAZIONI SENSORI OTTICI (ULTIMI PASSAGGI RILEVATI):', {
+      const info = this.scene.add.text(38, 100, 'REGISTRAZIONI SENSORI OTTICI (ULTIMI PASSAGGI RILEVATI):', {
         fontFamily: UITheme.fontMono,
-        fontSize: '12px',
+        fontSize: '19px',
         color: UITheme.textMuted,
+        resolution: 2,
       });
       this.dynamicLayer.add(info);
 
       if (snap.sensorLogs.length === 0) {
         const empty = this.scene.add
-          .text(w / 2, h / 2 + 12, 'Nessun passaggio registrato dai fasci laser.', {
+          .text(w / 2, h / 2 + 16, 'Nessun passaggio registrato dai fasci laser.', {
             fontFamily: UITheme.fontBody,
-            fontSize: '17px',
+            fontSize: '27px',
             color: UITheme.textDim,
+            resolution: 2,
           })
           .setOrigin(0.5);
         this.dynamicLayer.add(empty);
       } else {
         snap.sensorLogs.slice(0, 9).forEach((entry, idx) => {
           const ago = Math.max(0, Math.floor(snap.elapsedSec - entry.timeSec));
-          const y = 90 + idx * 34;
+          const y = 152 + idx * 58;
           const suit = getSuitColor(entry.suitId);
-          const dot = this.scene.add.circle(34, y + 9, 6, Phaser.Display.Color.HexStringToColor(suit.primary).color);
-          const line = this.scene.add.text(50, y, `[${ago}s fa]  ${entry.actorName}  →  ${entry.sensorName}`, {
+          const dot = this.scene.add.circle(56, y + 14, 10, Phaser.Display.Color.HexStringToColor(suit.primary).color);
+          const line = this.scene.add.text(82, y, `[${ago}s fa]  ${entry.actorName}  →  ${entry.sensorName}`, {
             fontFamily: UITheme.fontMono,
-            fontSize: '13px',
-            color: '#e2e8f0',
+            fontSize: '21px',
+            color: '#e8f1ff',
+            resolution: 2,
           });
           this.dynamicLayer!.add([dot, line]);
         });
       }
     } else {
-      // Abyss-04 Full-Station Bio-Sonar Map!
       const g = this.scene.add.graphics();
-      const bx = 34;
-      const by = 64;
-      const bw = w - 68;
-      const bh = h - 90;
+      const bx = 52;
+      const by = 112;
+      const bw = w - 104;
+      const bh = h - 156;
       g.fillStyle(0x041521, 0.96);
-      g.fillRoundedRect(bx, by, bw, bh, 8);
-      g.lineStyle(1.5, 0x00f5d4, 0.55);
-      g.strokeRoundedRect(bx, by, bw, bh, 8);
+      g.fillRoundedRect(bx, by, bw, bh, 12);
+      g.lineStyle(2.5, 0x00f5d4, 0.6);
+      g.strokeRoundedRect(bx, by, bw, bh, 12);
 
       const sx = bw / (map.cols * 24);
       const sy = bh / (map.rows * 24);
 
       for (const rm of map.rooms) {
-        g.fillStyle(0x0d3b54, 0.65);
-        g.fillRoundedRect(bx + rm.col * 24 * sx, by + rm.row * 24 * sy, rm.w * 24 * sx, rm.h * 24 * sy, 3);
+        g.fillStyle(0x0d3b54, 0.72);
+        g.fillRoundedRect(bx + rm.col * 24 * sx, by + rm.row * 24 * sy, rm.w * 24 * sx, rm.h * 24 * sy, 5);
       }
 
-      // Anonymous acoustic pings for all living non-vent operatives!
       for (const act of snap.actors) {
         if (!act.alive || act.inVent) continue;
         g.fillStyle(0x00f5d4, 0.95);
-        g.fillCircle(bx + act.x * sx, by + act.y * sy, 5);
-        g.lineStyle(1, 0x00f5d4, 0.45);
-        g.strokeCircle(bx + act.x * sx, by + act.y * sy, 10);
+        g.fillCircle(bx + act.x * sx, by + act.y * sy, 9);
+        g.lineStyle(2, 0x00f5d4, 0.5);
+        g.strokeCircle(bx + act.x * sx, by + act.y * sy, 18);
       }
       this.dynamicLayer.add(g);
     }
