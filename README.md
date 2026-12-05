@@ -1,9 +1,19 @@
 # ECLIPSE PROTOCOL
 
-**Gioca subito nel browser:** [https://onlyg4bb0.github.io/eclipse-protocol/](https://onlyg4bb0.github.io/eclipse-protocol/)  
-**Scarica l'App Android (.APK) ottimizzata con cross-play P2P:** [eclipse-protocol.apk](https://onlyg4bb0.github.io/eclipse-protocol/downloads/eclipse-protocol.apk)
+**Gioca subito nel browser:** [https://eclipse-protocol-game.github.io/](https://eclipse-protocol-game.github.io/)  
+**Scarica l'App Android (.APK) ottimizzata con cross-play P2P:** [eclipse-protocol.apk](https://eclipse-protocol-game.github.io/downloads/eclipse-protocol.apk)
 
 Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D**, progettato da **Only_G4bb0**. Funziona in **singleplayer contro Bot tattici** e in **Multiplayer Online P2P** cross-play (PC Browser ↔ Mobile Browser ↔ App Android APK) tramite codici stanza a 5 caratteri o link d'invito diretto `?room=CODICE`.
+
+## Novità v1.3.0
+
+- **Mappe giganti (112×76 tile)**: Helios-IX, Villa Erebus, Abyss-04 e Security-87 rifatte con oltre il doppio della superficie, corridoi ad anello e porte che sigillano solo stanze intere (nessun giocatore resta intrappolato).
+- **Profondità 2.5D**: muri a doppia altezza con cornici, ombre profonde, fasci di luce volumetrica, arredi estrusi in 3D e porte blindate a pannelli scorrevoli.
+- **Prestazioni**: atlante di sprite unico per i personaggi, nebbia della visione morbida senza maschera stencil, pool di particelle a zero allocazioni.
+- **Bot investigatori**: pathfinding A* a 8 direzioni con percorsi fluidi, testimoni reali di uccisioni/condotti/MedScan, autopsie del Medico in chat, trappole dei Parassiti e voti coerenti con le prove.
+- **Nuova interfaccia**: Menu, Armeria, Lobby (con miniature delle mappe), Riunione e HUD ridisegnati con icone vettoriali e pulsanti radiali touch.
+- **Chat vocale di prossimità** a maglia completa (tutti sentono tutti), attivabile da *Opzioni → Chat Vocale di Prossimità*.
+- **Protocollo multiplayer v3**: web e APK vanno aggiornati entrambi per giocare insieme.
 
 ## Novità v1.2.0
 

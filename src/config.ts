@@ -2,7 +2,7 @@ import type { MatchSettings, PlayerPrefs, QualityPreset, SeasonPreference } from
 
 export const APP_TITLE = 'ECLIPSE PROTOCOL';
 export const APP_SUBTITLE = 'OPERAZIONE HELIOS // ANOMALIA COSMICA';
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 export const APP_CREATOR = 'Only_G4bb0';
 export const APP_COLLABORATORS: readonly { name: string; role: string }[] = [];
 
