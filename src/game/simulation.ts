@@ -311,7 +311,16 @@ export function tryKill(state: MatchState, killerId: string, preferredTargetId?:
   return true;
 }
 
-export function tryVentAction(state: MatchState, actorId: string, cycleNext = false): boolean {
+/**
+ * Enter / cycle / exit a vent. `preferredNextId` (optional) lets the host-side bot AI pick a
+ * specific linked vent when cycling instead of the time-based rotation used by human input.
+ */
+export function tryVentAction(
+  state: MatchState,
+  actorId: string,
+  cycleNext = false,
+  preferredNextId?: string,
+): boolean {
   if (state.phase !== 'playing') return false;
   const p = state.players.find((pl) => pl.id === actorId);
   if (!p || !p.alive) return false;
@@ -327,7 +336,10 @@ export function tryVentAction(state: MatchState, actorId: string, cycleNext = fa
       return true;
     }
     if (cycleNext && cur.links.length > 0) {
-      const nextId = cur.links[Math.floor(state.elapsedSec * 3) % cur.links.length] ?? cur.links[0]!;
+      const nextId =
+        preferredNextId && cur.links.includes(preferredNextId)
+          ? preferredNextId
+          : (cur.links[Math.floor(state.elapsedSec * 3) % cur.links.length] ?? cur.links[0]!);
       const nextVent = map.vents.find((v) => v.id === nextId);
       if (nextVent) {
         const pos = tileCenter(nextVent.col, nextVent.row);
@@ -380,7 +392,22 @@ export function triggerEmote(state: MatchState, actorId: string, emote: EmoteId)
   return true;
 }
 
-export function tryRoleAbility(state: MatchState, actorId: string): boolean {
+/** Optional details for {@link tryRoleAbility} (used by the host-side bot AI; human input passes none). */
+export type RoleAbilityOptions = {
+  /** Mutaforma: copy THIS player's genome (must be within reach) instead of the nearest one. */
+  mimicSampleId?: string;
+  /** Mutaforma: transform into the stored genome, never re-sample whoever is standing nearby. */
+  mimicMorphOnly?: boolean;
+};
+
+/** Range within which a Mutaforma can copy a genome. */
+const MIMIC_SAMPLE_RANGE = 95;
+/** Re-sampling while a genome is stored needs a deliberate, closer touch. */
+const MIMIC_RESAMPLE_RANGE = 65;
+/** Short lockout after a (silent) sample so a double tap does not transform by accident. */
+const MIMIC_SAMPLE_COOLDOWN_SEC = 1.5;
+
+export function tryRoleAbility(state: MatchState, actorId: string, opts: RoleAbilityOptions = {}): boolean {
   if (state.phase !== 'playing') return false;
   const p = state.players.find((pl) => pl.id === actorId);
   if (!p || !p.alive || p.inVentId || p.abilityCooldown > 0) return false;
@@ -393,22 +420,44 @@ export function tryRoleAbility(state: MatchState, actorId: string): boolean {
       return true;
     }
     case 'mimic': {
-      // Sample nearby player if possible, or morph into already sampled target
-      let nearest: PlayerState | null = null;
-      let best = 95;
-      for (const other of state.players) {
-        if (!other.alive || other.id === p.id) continue;
-        const d = Math.hypot(other.x - p.x, other.y - p.y);
-        if (d < best) {
-          best = d;
-          nearest = other;
+      // Two steps, as the role card says: [X] next to someone silently copies their genome, [X] again
+      // transforms into them. Only the transformation is visible to others.
+      const copied = p.mimicTargetName ? state.players.find((q) => q.name === p.mimicTargetName) : undefined;
+      const sampleValid = Boolean(copied && copied.alive && copied.id !== p.id);
+      let candidate: PlayerState | null = null;
+      let candidateD = Infinity;
+      if (opts.mimicSampleId) {
+        const t = state.players.find((q) => q.id === opts.mimicSampleId);
+        if (t && t.alive && t.id !== p.id && !t.inVentId) {
+          const d = Math.hypot(t.x - p.x, t.y - p.y);
+          if (d <= MIMIC_SAMPLE_RANGE) {
+            candidate = t;
+            candidateD = d;
+          }
+        }
+        if (!candidate) return false;
+      } else if (!opts.mimicMorphOnly) {
+        for (const other of state.players) {
+          if (!other.alive || other.id === p.id || other.inVentId) continue;
+          const d = Math.hypot(other.x - p.x, other.y - p.y);
+          if (d < candidateD && d <= MIMIC_SAMPLE_RANGE) {
+            candidateD = d;
+            candidate = other;
+          }
         }
       }
-      if (nearest && (!p.mimicTargetName || best < 65)) {
-        p.mimicTargetLook = { ...nearest.look };
-        p.mimicTargetName = nearest.name;
+      const sample =
+        candidate !== null &&
+        (opts.mimicSampleId !== undefined ||
+          !sampleValid ||
+          (candidateD < MIMIC_RESAMPLE_RANGE && candidate.name !== p.mimicTargetName));
+      if (sample && candidate) {
+        p.mimicTargetLook = { ...candidate.look };
+        p.mimicTargetName = candidate.name;
+        p.abilityCooldown = MIMIC_SAMPLE_COOLDOWN_SEC;
+        return true;
       }
-      if (!p.mimicTargetLook || !p.mimicTargetName) return false;
+      if (!sampleValid || !p.mimicTargetLook || !p.mimicTargetName) return false;
       p.mimicTimer = MIMIC_MORPH_SEC;
       p.abilityCooldown = MIMIC_COOLDOWN_SEC;
       pushEvent(state, { kind: 'ability_vfx', actorId: p.id, vfx: 'morph', x: p.x, y: p.y });
@@ -647,7 +696,10 @@ export function buildPublicSnapshot(state: MatchState, viewerId: string, sinceEv
     myEmergenciesLeft: me.emergenciesLeft,
     myInVentId: me.inVentId,
     myTrackerActive: me.trackerTimer > 0,
-    myMimicReadyName: me.mimicTargetName,
+    myMimicReadyName:
+      me.mimicTargetName && state.players.some((q) => q.alive && q.name === me.mimicTargetName && q.id !== me.id)
+        ? me.mimicTargetName
+        : null,
     taskProgress: state.activeSabotage?.kind === 'comms' && !matchEnded ? -1 : state.taskProgress,
     activeSabotage: state.activeSabotage ? { ...state.activeSabotage } : null,
     sabotageCooldown: state.sabotageCooldown,

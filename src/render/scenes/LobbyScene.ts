@@ -1,28 +1,70 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
 import { MAP_LIST, MAPS } from '../../content/maps';
+import type { MapDef } from '../../content/maps/types';
 import { ROLES, TOGGLEABLE_ROLES } from '../../content/roles';
 import { GameSession } from '../../net/session';
-import type { MapId } from '../../types';
-import { ensureOperativeTextures } from '../pixel/SpriteForge';
-import { createSciFiButton, drawSciFiPanel, UITheme } from '../ui/Theme';
+import type { MapId, MatchSettings } from '../../types';
+import { addIcon, type IconName } from '../ui/Icons';
+import { addMapThumbnail } from '../ui/MapThumbnail';
+import { addOperativeSprite } from '../ui/OperativePreview';
+import {
+  Colors,
+  createChip,
+  createIconButton,
+  createSciFiButton,
+  Css,
+  drawCard,
+  drawSciFiPanel,
+  fadeInScene,
+  goToScene,
+  hexToNum,
+  mixColor,
+  Space,
+  uiText,
+  UITheme,
+} from '../ui/Theme';
+
+type RightTab = 'map' | 'rules' | 'roles';
+
+type RuleRow = {
+  label: string;
+  hint: string;
+  value: string;
+  icon: IconName;
+  onNext: () => void;
+  onPrev: () => void;
+};
+
+function cycle<T>(seq: readonly T[], cur: T, dir: 1 | -1, fallback: T): T {
+  const idx = seq.indexOf(cur);
+  if (idx < 0) return fallback;
+  return seq[(idx + dir + seq.length) % seq.length] ?? fallback;
+}
 
 export class LobbyScene extends Phaser.Scene {
   private unsubSession: (() => void) | null = null;
   private unsubStart: (() => void) | null = null;
   private dynamicContainer: Phaser.GameObjects.Container | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
-  private rightTab: 'rules' | 'roles' = 'rules';
+  private toastBg: Phaser.GameObjects.Graphics | null = null;
+  private rightTab: RightTab = 'map';
+  private panel = { x: 0, y: 0, w: 0, h: 0 };
+  private waitTimer: Phaser.Time.TimerEvent | null = null;
+  private waitTween: Phaser.Tweens.Tween | null = null;
 
   constructor() {
     super('LobbyScene');
   }
 
   create(): void {
+    this.waitTimer = null;
+    this.waitTween = null;
     if (GameSession.mode === 'idle') {
       GameSession.startSoloLobby();
     }
 
+    fadeInScene(this);
     SoundEngine.playMusic('menu');
     this.buildStaticShell();
     this.renderLobbyState();
@@ -51,389 +93,642 @@ export class LobbyScene extends Phaser.Scene {
     if (this.scene.isActive('LobbyScene')) this.scene.restart();
   }
 
-  private showToast(msg: string): void {
-    this.toastText?.setText(msg).setAlpha(1);
-    this.tweens.add({
-      targets: this.toastText,
-      alpha: 0,
-      delay: 1900,
-      duration: 420,
-    });
+  private showToast(msg: string, color: string = Css.success): void {
+    if (!this.toastText || !this.toastBg) return;
+    this.toastText.setText(msg).setColor(color);
+    const tw = this.toastText.width + 56;
+    const th = 50;
+    const tx = this.toastText.x;
+    const ty = this.toastText.y;
+    this.toastBg.clear();
+    this.toastBg.fillStyle(Colors.surface0, 0.97);
+    this.toastBg.fillRoundedRect(tx - tw / 2, ty - th / 2, tw, th, th / 2);
+    this.toastBg.lineStyle(1.5, hexToNum(color), 0.9);
+    this.toastBg.strokeRoundedRect(tx - tw / 2, ty - th / 2, tw, th, th / 2);
+    this.tweens.killTweensOf([this.toastText, this.toastBg]);
+    this.toastText.setAlpha(1);
+    this.toastBg.setAlpha(1);
+    this.tweens.add({ targets: [this.toastText, this.toastBg], alpha: 0, delay: 2100, duration: 420 });
   }
 
   private buildStaticShell(): void {
     const { width: w, height: h } = this.scale;
     const pw = Math.min(1680, w - 48);
-    const ph = Math.min(980, h - 48);
+    const ph = Math.min(1000, h - 48);
     const px = w / 2 - pw / 2;
     const py = h / 2 - ph / 2;
+    this.panel = { x: px, y: py, w: pw, h: ph };
 
+    const solo = GameSession.mode === 'solo';
     const panel = this.add.graphics();
-    drawSciFiPanel(panel, px, py, pw, ph, UITheme.borderCyan, 0.96);
+    drawSciFiPanel(panel, px, py, pw, ph, solo ? Colors.primary : Colors.special, 0.96);
 
-    const headerTitle =
-      GameSession.mode === 'solo'
-        ? 'PONTE DI BRIEFING // MISSIONE CON BOT'
-        : `LOBBY MULTIPLAYER P2P // CODICE: ${GameSession.roomCode}`;
+    addIcon(this, px + 64, py + 62, solo ? 'bot' : 'wifi', 40, solo ? Colors.primary : Colors.special);
+    uiText(this, px + 100, py + 34, solo ? 'BRIEFING DI MISSIONE' : 'LOBBY MULTIPLAYER P2P', 'h1');
+    uiText(
+      this,
+      px + 102,
+      py + 74,
+      solo ? 'Partita offline con operativi IA tattici' : 'Condividi il codice: cross-play Web + App Android',
+      'label',
+      { size: 14 },
+    );
 
-    this.add.text(px + 38, py + 30, headerTitle, {
-      fontFamily: UITheme.fontDisplay,
-      fontSize: '30px',
-      fontStyle: '900',
-      color: '#ffffff',
-      resolution: 2,
-    });
-
-    if (GameSession.mode !== 'solo') {
-      createSciFiButton(this, {
-        x: px + pw - 625,
-        y: py + 52,
-        w: 215,
-        h: 58,
-        label: 'COPIA CODICE',
-        accent: UITheme.borderAmber,
-        fontSize: 17,
-        onClick: () => {
-          void navigator.clipboard?.writeText(GameSession.roomCode);
-          SoundEngine.playSfx('ui_click');
-          this.showToast(`Codice ${GameSession.roomCode} copiato!`);
-        },
-      });
-
-      createSciFiButton(this, {
-        x: px + pw - 385,
-        y: py + 52,
-        w: 235,
-        h: 58,
-        label: 'COPIA LINK INVITO',
-        accent: UITheme.borderViolet,
-        fontSize: 17,
-        onClick: () => {
-          void navigator.clipboard?.writeText(GameSession.getShareableUrl());
-          SoundEngine.playSfx('ui_click');
-          this.showToast('Link diretto copiato negli appunti!');
-        },
-      });
-    }
-
+    let rightEdge = px + pw - 40;
     createSciFiButton(this, {
-      x: px + pw - 140,
-      y: py + 52,
-      w: 215,
-      h: 58,
+      x: rightEdge - 110,
+      y: py + 62,
+      w: 220,
+      h: 60,
       label: 'ABBANDONA',
-      accent: UITheme.borderCrimson,
-      fontSize: 18,
+      icon: 'exit',
+      variant: 'ghost',
+      accent: Colors.danger,
+      fontSize: 17,
       onClick: () => {
         SoundEngine.playSfx('ui_back');
         GameSession.disconnect();
         this.scene.start('MenuScene');
       },
     });
+    rightEdge -= 220 + Space.lg;
+
+    if (!solo) {
+      // Room code capsule with copy actions
+      const capW = 400;
+      const capX = rightEdge - capW;
+      const capY = py + 30;
+      const g = this.add.graphics();
+      drawCard(g, capX, capY, capW, 64, { fill: Colors.surface0, stroke: Colors.warning, strokeAlpha: 0.55, radius: 32 });
+      uiText(this, capX + 30, capY + 32, 'CODICE', 'label', { size: 12, color: Css.warning }).setOrigin(0, 0.5);
+      uiText(this, capX + 104, capY + 32, GameSession.roomCode, 'h1', { size: 32, color: Css.textPrimary })
+        .setOrigin(0, 0.5)
+        .setLetterSpacing(8);
+      createIconButton(this, {
+        x: capX + capW - 92,
+        y: capY + 32,
+        size: 48,
+        icon: 'copy',
+        accent: Colors.warning,
+        onClick: () => {
+          void navigator.clipboard?.writeText(GameSession.roomCode);
+          SoundEngine.playSfx('ui_click');
+          this.showToast(`Codice ${GameSession.roomCode} copiato!`);
+        },
+      });
+      createIconButton(this, {
+        x: capX + capW - 36,
+        y: capY + 32,
+        size: 48,
+        icon: 'link',
+        accent: Colors.special,
+        onClick: () => {
+          void navigator.clipboard?.writeText(GameSession.getShareableUrl());
+          SoundEngine.playSfx('ui_click');
+          this.showToast('Link diretto copiato negli appunti!');
+        },
+      });
+      uiText(this, capX + capW / 2, capY + 78, 'Copia codice · Copia link invito', 'caption', { size: 12 }).setOrigin(0.5, 0);
+    }
 
     this.dynamicContainer = this.add.container(px, py);
-    this.toastText = this.add
-      .text(w / 2, py + 94, '', {
-        fontFamily: UITheme.fontMono,
-        fontSize: '20px',
-        fontStyle: '700',
-        color: '#38ef7d',
-        resolution: 2,
-      })
+    this.toastBg = this.add.graphics().setDepth(50).setAlpha(0);
+    // toast sits above the start button, centred on the right column
+    this.toastText = uiText(this, px + 780 + (pw - 820) / 2, py + ph - 176, '', 'bodySm', {
+      fontFamily: UITheme.fontMono,
+      size: 18,
+      fontStyle: '700',
+      color: Css.success,
+    })
       .setOrigin(0.5)
+      .setDepth(51)
       .setAlpha(0);
   }
 
   private renderLobbyState(): void {
     if (!this.dynamicContainer) return;
+    this.waitTimer?.remove(false);
+    this.waitTimer = null;
+    this.waitTween?.stop();
+    this.waitTween = null;
     this.dynamicContainer.removeAll(true);
+    const dc = this.dynamicContainer;
+    const { w: pw, h: ph } = this.panel;
 
-    const { width: sw, height: sh } = this.scale;
-    const pw = Math.min(1680, sw - 48);
-    const ph = Math.min(980, sh - 48);
-
-    const leftW = Math.floor(pw * 0.46);
-    const rightX = leftW + 38;
-    const rightW = pw - rightX - 38;
-
-    const rosterLbl = this.add.text(
-      38,
-      110,
-      `SQUADRA OPERATIVA (${GameSession.slots.length} / ${GameSession.settings.maxPlayers}):`,
-      {
-        fontFamily: UITheme.fontMono,
-        fontSize: '20px',
-        fontStyle: '700',
-        color: UITheme.cyan,
-        resolution: 2,
-      },
-    );
-    this.dynamicContainer.add(rosterLbl);
-
-    const cols = 2;
-    const cardW = Math.floor((leftW - 56) / cols);
-    const cardH = 114;
-
-    GameSession.slots.forEach((slot, idx) => {
-      const c = idx % cols;
-      const r = Math.floor(idx / cols);
-      const cx = 38 + c * (cardW + 18);
-      const cy = 154 + r * (cardH + 16);
-
-      const g = this.add.graphics();
-      g.fillStyle(slot.id === GameSession.myId ? 0x16284c : 0x0f182e, 0.96);
-      g.fillRoundedRect(cx, cy, cardW, cardH, 10);
-      g.lineStyle(2.5, slot.id === GameSession.myId ? UITheme.borderCyan : 0x223456, 1);
-      g.strokeRoundedRect(cx, cy, cardW, cardH, 10);
-
-      const key = ensureOperativeTextures(this, slot.look);
-      const sp = this.add.sprite(cx + 48, cy + 92, `${key}_idle_0`).setOrigin(0.5, 0.88).setScale(1.78);
-      sp.play(slot.id === GameSession.myId ? `${key}_wave` : `${key}_idle`);
-
-      const name = this.add.text(cx + 92, cy + 20, slot.name, {
-        fontFamily: UITheme.fontBody,
-        fontSize: '26px',
-        fontStyle: '700',
-        color: slot.id === GameSession.myId ? UITheme.cyan : '#f1f5f9',
-        resolution: 2,
-      });
-
-      const tag = this.add.text(
-        cx + 92,
-        cy + 62,
-        slot.isHost ? '★ COMANDANTE' : slot.isBot ? 'IA TATTICA' : 'ONLINE P2P',
-        {
-          fontFamily: UITheme.fontMono,
-          fontSize: '15px',
-          color: slot.isHost ? UITheme.amber : '#94a3b8',
-          resolution: 2,
-        },
-      );
-
-      this.dynamicContainer!.add([g, sp, name, tag]);
-    });
-
-    const armoryBtn = createSciFiButton(this, {
-      x: 38 + 185,
-      y: ph - 66,
-      w: 370,
-      h: 72,
-      label: 'PERSONALIZZA TUTA EVA',
-      accent: UITheme.borderViolet,
-      fontSize: 20,
-      onClick: () => {
-        SoundEngine.playSfx('ui_click');
-        this.scene.start('ArmoryScene', { returnTo: 'LobbyScene' });
-      },
-    });
-    this.dynamicContainer.add(armoryBtn);
-
-    // Right Column Tabs: MAPPA & REGOLE  |  RUOLI SPECIALI
+    const leftX = 40;
+    const leftW = 700;
+    const rightX = leftX + leftW + 40;
+    const rightW = pw - rightX - 40;
     const isAuth = GameSession.isAuthority();
     const s = GameSession.settings;
 
-    const tabW = Math.floor((rightW - 18) / 2);
-    this.dynamicContainer.add([
+    // —— Roster ——
+    dc.add(uiText(this, leftX, 132, 'Squadra operativa', 'label', { color: Css.primary }));
+    dc.add(
+      createChip(this, leftX + 280, 141, `${GameSession.slots.length} / ${s.maxPlayers}`, {
+        accent: Colors.primary,
+        icon: 'users',
+        size: 13,
+      }),
+    );
+
+    const cols = 2;
+    const gap = Space.sm;
+    const cardW = (leftW - gap) / cols;
+    const cardH = 100;
+    const rosterY = 170;
+    const total = Math.max(GameSession.slots.length, s.maxPlayers);
+    for (let idx = 0; idx < total; idx++) {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      const cx = leftX + c * (cardW + gap);
+      const cy = rosterY + r * (cardH + gap);
+      const slot = GameSession.slots[idx];
+      const g = this.add.graphics();
+      if (!slot) {
+        g.lineStyle(1.5, Colors.line, 0.9);
+        for (let dx = 0; dx < cardW; dx += 18) g.lineBetween(cx + dx, cy, cx + Math.min(dx + 9, cardW), cy);
+        for (let dx = 0; dx < cardW; dx += 18) g.lineBetween(cx + dx, cy + cardH, cx + Math.min(dx + 9, cardW), cy + cardH);
+        g.lineBetween(cx, cy, cx, cy + cardH);
+        g.lineBetween(cx + cardW, cy, cx + cardW, cy + cardH);
+        const lbl = uiText(this, cx + cardW / 2, cy + cardH / 2, 'Slot libero', 'caption', { color: Css.textDim }).setOrigin(0.5);
+        dc.add([g, lbl]);
+        continue;
+      }
+      const isMe = slot.id === GameSession.myId;
+      drawCard(g, cx, cy, cardW, cardH, {
+        fill: isMe ? mixColor(Colors.surface1, Colors.primary, 0.1) : Colors.surface1,
+        stroke: isMe ? Colors.primary : Colors.line,
+        strokeWidth: isMe ? 2 : 1.5,
+        radius: 12,
+      });
+      g.fillStyle(0x000000, 0.25);
+      g.fillCircle(cx + 50, cy + cardH / 2, 38);
+      const { sprite } = addOperativeSprite(this, cx + 50, cy + 88, slot.look, isMe ? 'wave' : 'idle', 1.55);
+      const name = uiText(this, cx + 102, cy + 22, slot.name, 'body', {
+        size: 25,
+        fontStyle: '700',
+        color: isMe ? Css.primary : Css.textPrimary,
+      });
+      const tag = createChip(
+        this,
+        cx + 102,
+        cy + 72,
+        slot.isHost ? 'Comandante' : slot.isBot ? 'IA tattica' : 'Online P2P',
+        {
+          accent: slot.isHost ? Colors.warning : slot.isBot ? Colors.textMuted : Colors.special,
+          icon: slot.isHost ? 'crown' : slot.isBot ? 'bot' : 'wifi',
+          size: 12,
+        },
+      );
+      dc.add([g, sprite, name, tag]);
+      if (isMe) dc.add(uiText(this, cx + cardW - 16, cy + 16, 'TU', 'caption', { color: Css.primary, size: 12 }).setOrigin(1, 0));
+    }
+
+    dc.add(
       createSciFiButton(this, {
-        x: rightX + tabW / 2,
-        y: 124,
-        w: tabW,
-        h: 58,
-        label: 'MAPPE & REGOLE',
-        accent: this.rightTab === 'rules' ? UITheme.borderCyan : 0x334155,
-        fill: this.rightTab === 'rules' ? 0x163452 : UITheme.bgCard,
-        fontSize: 18,
+        x: leftX + leftW / 2,
+        y: ph - 66,
+        w: leftW,
+        h: 76,
+        label: 'PERSONALIZZA TUTA EVA',
+        icon: 'armory',
+        accent: Colors.special,
+        fontSize: 20,
         onClick: () => {
           SoundEngine.playSfx('ui_click');
-          this.rightTab = 'rules';
-          this.renderLobbyState();
+          goToScene(this, 'ArmoryScene', { returnTo: 'LobbyScene' });
         },
       }),
-      createSciFiButton(this, {
-        x: rightX + tabW + 18 + tabW / 2,
-        y: 124,
-        w: tabW,
-        h: 58,
-        label: 'RUOLI SPECIALI',
-        accent: this.rightTab === 'roles' ? UITheme.borderCrimson : 0x334155,
-        fill: this.rightTab === 'roles' ? 0x2c1428 : UITheme.bgCard,
-        fontSize: 18,
-        onClick: () => {
-          SoundEngine.playSfx('ui_click');
-          this.rightTab = 'roles';
-          this.renderLobbyState();
-        },
-      }),
-    ]);
+    );
 
-    if (this.rightTab === 'rules') {
-      const mapChoices: { id: MapId | 'random'; title: string }[] = [
-        ...MAP_LIST.map((m) => ({ id: m.id, title: m.name.replace('STAZIONE ', '').replace('COMPLESSO ', '') })),
-        { id: 'random', title: 'CASUALE' },
-      ];
-
-      const mBtnW = Math.floor((rightW - 28) / 3);
-      mapChoices.forEach((mc, idx) => {
-        const c = idx % 3;
-        const r = Math.floor(idx / 3);
-        const selected = s.mapId === mc.id;
-        const btn = createSciFiButton(this, {
-          x: rightX + c * (mBtnW + 14) + mBtnW / 2,
-          y: 204 + r * 76,
-          w: mBtnW,
-          h: 62,
-          label: mc.title,
-          accent: selected ? UITheme.borderCyan : 0x334155,
-          fill: selected ? 0x163452 : UITheme.bgCard,
+    // —— Right column: segmented tabs ——
+    const tabs: { id: RightTab; label: string; icon: IconName; accent: number }[] = [
+      { id: 'map', label: 'MAPPA', icon: 'map', accent: Colors.primary },
+      { id: 'rules', label: 'REGOLE', icon: 'settings', accent: Colors.warning },
+      { id: 'roles', label: 'RUOLI SPECIALI', icon: 'ability', accent: Colors.danger },
+    ];
+    const tabGap = Space.xs;
+    const tabW = (rightW - tabGap * (tabs.length - 1)) / tabs.length;
+    tabs.forEach((tb, i) => {
+      dc.add(
+        createSciFiButton(this, {
+          x: rightX + i * (tabW + tabGap) + tabW / 2,
+          y: 156,
+          w: tabW,
+          h: 60,
+          label: tb.label,
+          icon: tb.icon,
+          accent: tb.accent,
+          selected: this.rightTab === tb.id,
           fontSize: 16,
           onClick: () => {
-            if (!isAuth) return;
+            if (this.rightTab === tb.id) return;
             SoundEngine.playSfx('ui_click');
-            GameSession.updateSettings({ mapId: mc.id });
+            this.rightTab = tb.id;
+            this.renderLobbyState();
           },
-        });
-        this.dynamicContainer!.add(btn);
-      });
-
-      const activeMapInfo =
-        s.mapId === 'random'
-          ? 'Selezione casuale tra Helios-IX, Villa Erebus, Abyss-04 e Security-87.'
-          : `${MAPS[s.mapId].subtitle}\n★ ${MAPS[s.mapId].mechanicSummary}`;
-
-      this.dynamicContainer.add(
-        this.add.text(rightX, 336, activeMapInfo, {
-          fontFamily: UITheme.fontBody,
-          fontSize: '21px',
-          fontStyle: '600',
-          color: UITheme.textMuted,
-          wordWrap: { width: rightW },
-          resolution: 2,
         }),
       );
+    });
 
-      const rows: { label: string; value: string; onStep: () => void }[] = [
-        {
-          label: 'Ospiti dell’Eclissi (Impostori)',
-          value: `${s.eclipseCount}`,
-          onStep: () => GameSession.updateSettings({ eclipseCount: (s.eclipseCount % 3) + 1 }),
-        },
-        {
-          label: 'Operativi IA (Bot)',
-          value: `${s.botCount}`,
-          onStep: () => GameSession.updateSettings({ botCount: (s.botCount + 1) % 10 }),
-        },
-        {
-          label: 'Ricarica Assimilazione',
-          value: `${s.killCooldownSec}s`,
-          onStep: () => {
-            const seq = [15, 22, 28, 35];
-            const next = seq[(seq.indexOf(s.killCooldownSec) + 1) % seq.length] ?? 22;
-            GameSession.updateSettings({ killCooldownSec: next });
-          },
-        },
-        {
-          label: 'Ruoli Speciali & Abilità [X]',
-          value: s.specialRoles ? 'ATTIVI' : 'CLASSICO',
-          onStep: () => GameSession.updateSettings({ specialRoles: !s.specialRoles }),
-        },
-        {
-          label: 'Task per Operativo',
-          value: `${s.tasksPerPlayer}`,
-          onStep: () => {
-            const seq = [4, 5, 7];
-            const next = seq[(seq.indexOf(s.tasksPerPlayer) + 1) % seq.length] ?? 5;
-            GameSession.updateSettings({ tasksPerPlayer: next });
-          },
-        },
-      ];
+    const contentY = 206;
+    if (this.rightTab === 'map') this.renderMapTab(dc, rightX, contentY, rightW, isAuth, s);
+    else if (this.rightTab === 'rules') this.renderRulesTab(dc, rightX, contentY, rightW, isAuth, s);
+    else this.renderRolesTab(dc, rightX, contentY, rightW, isAuth, s);
 
-      rows.forEach((row, idx) => {
-        const ry = 442 + idx * 72;
-        const lbl = this.add.text(rightX, ry + 14, row.label, {
-          fontFamily: UITheme.fontBody,
-          fontSize: '25px',
-          fontStyle: '600',
-          color: '#e8f1ff',
-          resolution: 2,
-        });
-
-        const valBtn = createSciFiButton(this, {
-          x: rightX + rightW - 105,
-          y: ry + 26,
-          w: 205,
-          h: 56,
-          label: row.value,
-          accent: isAuth ? UITheme.borderCyan : 0x475569,
-          fontSize: 19,
-          onClick: () => {
-            if (!isAuth) return;
-            SoundEngine.playSfx('ui_click');
-            row.onStep();
-          },
-        });
-        this.dynamicContainer!.add([lbl, valBtn]);
-      });
-    } else {
-      // Individual Role Toggles Tab!
-      const roleCols = 2;
-      const rCardW = Math.floor((rightW - 18) / roleCols);
-      TOGGLEABLE_ROLES.forEach((rid, idx) => {
-        const rd = ROLES[rid];
-        const c = idx % roleCols;
-        const r = Math.floor(idx / roleCols);
-        const on = s.enabledRoles?.[rid] !== false;
-        const accentHex = Phaser.Display.Color.HexStringToColor(rd.color).color;
-
-        const btn = createSciFiButton(this, {
-          x: rightX + c * (rCardW + 18) + rCardW / 2,
-          y: 230 + r * 145,
-          w: rCardW,
-          h: 122,
-          label: `${on ? '✓' : '✕'} ${rd.name.toUpperCase()}`,
-          sublabel: rd.tagline.slice(0, 44),
-          accent: on ? accentHex : 0x334155,
-          fill: on ? 0x13203b : 0x0b0f1c,
-          fontSize: 16,
-          onClick: () => {
-            if (!isAuth) return;
-            SoundEngine.playSfx('ui_click');
-            GameSession.updateSettings({
-              enabledRoles: { ...s.enabledRoles, [rid]: !on },
-            });
-          },
-        });
-        this.dynamicContainer!.add(btn);
-      });
+    // —— Settings summary + start ——
+    const summaryY = ph - 134;
+    const summary: { label: string; icon: IconName; accent: number }[] = [
+      { label: `${s.eclipseCount} Eclissi`, icon: 'kill', accent: Colors.danger },
+      { label: `${s.botCount} Bot`, icon: 'bot', accent: Colors.textMuted },
+      { label: `Ricarica ${s.killCooldownSec}s`, icon: 'clock', accent: Colors.warning },
+      { label: `${s.tasksPerPlayer} Task`, icon: 'task', accent: Colors.success },
+      { label: s.specialRoles ? 'Ruoli attivi' : 'Classico', icon: 'ability', accent: Colors.special },
+    ];
+    let chipX = rightX;
+    for (const it of summary) {
+      const chip = createChip(this, chipX, summaryY, it.label, { accent: it.accent, icon: it.icon, size: 13 });
+      dc.add(chip);
+      chipX += chip.width + Space.xs;
     }
 
     if (isAuth) {
-      this.dynamicContainer.add(
+      dc.add(
         createSciFiButton(this, {
           x: rightX + rightW / 2,
           y: ph - 66,
           w: rightW,
-          h: 82,
-          label: 'AVVIA PROTOCOLLO ECLIPSE ▶',
-          accent: 0x38ef7d,
-          fill: 0x0b2e26,
+          h: 86,
+          label: 'AVVIA PROTOCOLLO ECLIPSE',
+          icon: 'play',
+          variant: 'primary',
+          accent: Colors.success,
           fontSize: 26,
           onClick: () => {
             SoundEngine.playSfx('ui_click');
-            GameSession.startMatch();
+            const ok = GameSession.startMatch();
+            if (!ok && GameSession.statusError) this.showToast(GameSession.statusError, Css.danger);
           },
         }),
       );
     } else {
-      this.dynamicContainer.add(
-        this.add
-          .text(rightX + rightW / 2, ph - 66, 'In attesa che il Comandante avvii la missione...', {
-            fontFamily: UITheme.fontMono,
-            fontSize: '20px',
-            color: UITheme.amber,
-            resolution: 2,
-          })
-          .setOrigin(0.5),
+      const g = this.add.graphics();
+      drawCard(g, rightX, ph - 109, rightW, 86, { fill: Colors.surface0, stroke: Colors.warning, strokeAlpha: 0.45, radius: 12 });
+      const ic = addIcon(this, rightX + 44, ph - 66, 'clock', 30, Colors.warning);
+      const t = uiText(this, rightX + 78, ph - 66, 'In attesa che il Comandante avvii la missione', 'bodySm', {
+        color: Css.warning,
+        size: 22,
+      }).setOrigin(0, 0.5);
+      const dots = uiText(this, t.x + t.width + 4, ph - 66, '', 'bodySm', { color: Css.warning, size: 22 }).setOrigin(0, 0.5);
+      let n = 0;
+      this.waitTimer = this.time.addEvent({
+        delay: 420,
+        loop: true,
+        callback: () => {
+          if (!dots.active) return;
+          n = (n + 1) % 4;
+          dots.setText('.'.repeat(n));
+        },
+      });
+      this.waitTween = this.tweens.add({
+        targets: ic,
+        alpha: 0.35,
+        duration: 900,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      dc.add([g, ic, t, dots]);
+    }
+  }
+
+  private renderMapTab(
+    dc: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    isAuth: boolean,
+    s: MatchSettings,
+  ): void {
+    const choices: ({ id: MapId; map: MapDef } | { id: 'random'; map: null })[] = [
+      ...MAP_LIST.map((m) => ({ id: m.id, map: m })),
+      { id: 'random' as const, map: null },
+    ];
+    const gap = Space.sm;
+    const cardW = (w - gap * (choices.length - 1)) / choices.length;
+    const thumbH = Math.round(cardW * 0.68);
+    const cardH = thumbH + 44;
+
+    choices.forEach((ch, i) => {
+      const cx = x + i * (cardW + gap);
+      const cy = y + 30;
+      const selected = s.mapId === ch.id;
+      const accent = ch.map ? ch.map.wallPalette.baseboard : Colors.warning;
+      const g = this.add.graphics();
+      const draw = (hover: boolean): void => {
+        g.clear();
+        drawCard(g, cx, cy, cardW, cardH, {
+          fill: selected ? mixColor(Colors.surface1, accent, 0.12) : hover ? Colors.surface2 : Colors.surface1,
+          stroke: selected ? accent : hover ? Colors.lineStrong : Colors.line,
+          strokeWidth: selected ? 2.5 : 1.5,
+          radius: 12,
+        });
+        g.fillStyle(ch.map ? ch.map.wallPalette.voidBg : Colors.void, 1);
+        g.fillRoundedRect(cx + 6, cy + 6, cardW - 12, thumbH - 6, 8);
+      };
+      draw(false);
+      dc.add(g);
+
+      if (ch.map) {
+        const { image } = addMapThumbnail(this, ch.map, cx + 6, cy + 6, cardW - 12, thumbH - 6, 'card');
+        dc.add(image);
+      } else {
+        const q = addIcon(this, cx + cardW / 2, cy + thumbH / 2, 'shuffle', 46, Colors.warning);
+        dc.add(q);
+      }
+      const title = ch.map ? ch.map.name.replace('STAZIONE ', '').replace('COMPLESSO ', '') : 'CASUALE';
+      const lbl = uiText(this, cx + cardW / 2, cy + thumbH + 20, title, 'h3', {
+        size: 14,
+        color: selected ? Css.textPrimary : Css.textMuted,
+      }).setOrigin(0.5);
+      if (lbl.width > cardW - 12) lbl.setScale((cardW - 12) / lbl.width);
+      dc.add(lbl);
+      if (selected) {
+        dc.add(this.add.circle(cx + cardW - 16, cy + 16, 11, accent, 1));
+        dc.add(addIcon(this, cx + cardW - 16, cy + 16, 'check', 14, Colors.void));
+      }
+      if (isAuth) {
+        const hit = this.add
+          .rectangle(cx + cardW / 2, cy + cardH / 2, cardW, cardH, 0xffffff, 0)
+          .setInteractive({ useHandCursor: true });
+        hit.on('pointerover', () => draw(true));
+        hit.on('pointerout', () => draw(false));
+        hit.on('pointerup', () => {
+          if (selected) return;
+          SoundEngine.playSfx('ui_click');
+          GameSession.updateSettings({ mapId: ch.id });
+        });
+        dc.add(hit);
+      }
+    });
+
+    // —— Selected map detail ——
+    const dy = y + 30 + cardH + Space.lg;
+    const dh = this.panel.h - 176 - dy;
+    const g = this.add.graphics();
+    drawCard(g, x, dy, w, dh, { fill: Colors.surface0, stroke: Colors.line, radius: 14 });
+    dc.add(g);
+
+    const map = s.mapId === 'random' ? null : MAPS[s.mapId];
+    const previewW = Math.round(w * 0.56);
+    const previewH = dh - 32;
+    if (map) {
+      g.fillStyle(map.wallPalette.voidBg, 1);
+      g.fillRoundedRect(x + 16, dy + 16, previewW, previewH, 10);
+      const { image } = addMapThumbnail(this, map, x + 16, dy + 16, previewW, previewH, 'full');
+      dc.add(image);
+      const ix = x + previewW + 40;
+      const iw = w - previewW - 56;
+      dc.add(uiText(this, ix, dy + 22, map.name, 'h2', { size: 21, wordWrap: { width: iw } }));
+      dc.add(uiText(this, ix, dy + 58, map.subtitle, 'bodySm', { color: Css.textMuted, size: 18, wordWrap: { width: iw } }));
+      const stats: { icon: IconName; label: string; value: string; accent: number }[] = [
+        { icon: 'door', label: 'Stanze', value: `${map.rooms.length}`, accent: Colors.primary },
+        { icon: 'task', label: 'Task', value: `${map.tasks.length}`, accent: Colors.success },
+        { icon: 'vent', label: 'Condotti', value: `${map.vents.length}`, accent: Colors.special },
+        { icon: 'camera', label: 'Telecamere', value: `${map.cameras.length}`, accent: Colors.warning },
+      ];
+      const statW = (iw - Space.xs) / 2;
+      stats.forEach((st, i) => {
+        const sx = ix + (i % 2) * (statW + Space.xs);
+        const sy = dy + 120 + Math.floor(i / 2) * 64;
+        const sg = this.add.graphics();
+        drawCard(sg, sx, sy, statW, 56, { fill: Colors.surface1, stroke: Colors.line, radius: 10 });
+        dc.add(sg);
+        dc.add(addIcon(this, sx + 26, sy + 28, st.icon, 22, st.accent));
+        dc.add(uiText(this, sx + 48, sy + 28, st.value, 'number', { size: 22 }).setOrigin(0, 0.5));
+        dc.add(uiText(this, sx + statW - 12, sy + 28, st.label, 'caption', { size: 12 }).setOrigin(1, 0.5));
+      });
+      dc.add(addIcon(this, ix + 12, dy + 268, 'star', 20, Colors.warning));
+      dc.add(
+        uiText(this, ix + 32, dy + 256, map.mechanicSummary, 'bodySm', {
+          size: 18,
+          color: Css.textPrimary,
+          wordWrap: { width: iw - 34 },
+          maxLines: 5,
+        }),
+      );
+    } else {
+      dc.add(addIcon(this, x + w / 2, dy + dh / 2 - 50, 'shuffle', 64, Colors.warning));
+      dc.add(uiText(this, x + w / 2, dy + dh / 2 + 16, 'MAPPA CASUALE', 'h2').setOrigin(0.5));
+      dc.add(
+        uiText(
+          this,
+          x + w / 2,
+          dy + dh / 2 + 56,
+          `Selezione casuale tra ${MAP_LIST.map((m) => m.name.replace('STAZIONE ', '').replace('COMPLESSO ', '')).join(', ')}.`,
+          'bodySm',
+          { color: Css.textMuted, align: 'center', wordWrap: { width: w - 80 } },
+        ).setOrigin(0.5, 0),
       );
     }
+
+    if (!isAuth) {
+      dc.add(
+        uiText(this, x, y, 'Solo il Comandante può cambiare la mappa', 'caption', { color: Css.textDim }),
+      );
+    } else {
+      dc.add(uiText(this, x, y, 'Seleziona il settore operativo', 'caption'));
+    }
+  }
+
+  private renderRulesTab(
+    dc: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    isAuth: boolean,
+    s: MatchSettings,
+  ): void {
+    const rows: RuleRow[] = [
+      {
+        label: 'Ospiti dell’Eclissi (Impostori)',
+        hint: 'Numero di Parassiti nascosti nell’equipaggio',
+        icon: 'kill',
+        value: `${s.eclipseCount}`,
+        onNext: () => GameSession.updateSettings({ eclipseCount: (s.eclipseCount % 3) + 1 }),
+        onPrev: () => GameSession.updateSettings({ eclipseCount: ((s.eclipseCount + 1) % 3) + 1 }),
+      },
+      {
+        label: 'Operativi IA (Bot)',
+        hint: 'Riempiono i posti liberi della squadra',
+        icon: 'bot',
+        value: `${s.botCount}`,
+        onNext: () => GameSession.updateSettings({ botCount: (s.botCount + 1) % 10 }),
+        onPrev: () => GameSession.updateSettings({ botCount: (s.botCount + 9) % 10 }),
+      },
+      {
+        label: 'Ricarica Assimilazione',
+        hint: 'Secondi tra un’assimilazione e la successiva',
+        icon: 'clock',
+        value: `${s.killCooldownSec}s`,
+        onNext: () => GameSession.updateSettings({ killCooldownSec: cycle([15, 22, 28, 35], s.killCooldownSec, 1, 22) }),
+        onPrev: () => GameSession.updateSettings({ killCooldownSec: cycle([15, 22, 28, 35], s.killCooldownSec, -1, 22) }),
+      },
+      {
+        label: 'Ruoli Speciali & Abilità [X]',
+        hint: 'Medico, Ingegnere, Spettro, Mimico e altri',
+        icon: 'ability',
+        value: s.specialRoles ? 'ATTIVI' : 'CLASSICO',
+        onNext: () => GameSession.updateSettings({ specialRoles: !s.specialRoles }),
+        onPrev: () => GameSession.updateSettings({ specialRoles: !s.specialRoles }),
+      },
+      {
+        label: 'Task per Operativo',
+        hint: 'Protocolli tecnici assegnati a ogni membro',
+        icon: 'task',
+        value: `${s.tasksPerPlayer}`,
+        onNext: () => GameSession.updateSettings({ tasksPerPlayer: cycle([4, 5, 7], s.tasksPerPlayer, 1, 5) }),
+        onPrev: () => GameSession.updateSettings({ tasksPerPlayer: cycle([4, 5, 7], s.tasksPerPlayer, -1, 5) }),
+      },
+    ];
+
+    dc.add(
+      uiText(this, x, y, isAuth ? 'Parametri della missione' : 'Solo il Comandante può modificare le regole', 'caption', {
+        color: isAuth ? Css.textMuted : Css.textDim,
+      }),
+    );
+
+    const rowH = 88;
+    rows.forEach((row, idx) => {
+      const ry = y + 30 + idx * (rowH + Space.sm);
+      const g = this.add.graphics();
+      drawCard(g, x, ry, w, rowH, { fill: Colors.surface1, stroke: Colors.line, radius: 12 });
+      g.fillStyle(Colors.warning, 0.1);
+      g.fillCircle(x + 44, ry + rowH / 2, 24);
+      dc.add(g);
+      dc.add(addIcon(this, x + 44, ry + rowH / 2, row.icon, 24, Colors.warning));
+      dc.add(uiText(this, x + 84, ry + 18, row.label, 'body', { size: 23 }));
+      dc.add(uiText(this, x + 84, ry + 52, row.hint, 'caption', { size: 13 }));
+
+      // stepper ‹ value ›
+      const stepW = 260;
+      const sx = x + w - stepW - 16;
+      const sy = ry + (rowH - 56) / 2;
+      const sg = this.add.graphics();
+      drawCard(sg, sx, sy, stepW, 56, { fill: Colors.surface0, stroke: isAuth ? Colors.lineStrong : Colors.line, radius: 28 });
+      dc.add(sg);
+      dc.add(
+        uiText(this, sx + stepW / 2, sy + 28, row.value, 'h2', {
+          size: 21,
+          color: isAuth ? Css.textPrimary : Css.textMuted,
+        }).setOrigin(0.5),
+      );
+      if (isAuth) {
+        const mk = (bx: number, icon: IconName, fn: () => void): void => {
+          dc.add(
+            createIconButton(this, {
+              x: bx,
+              y: sy + 28,
+              size: 46,
+              icon,
+              accent: Colors.warning,
+              onClick: () => {
+                SoundEngine.playSfx('ui_click');
+                fn();
+              },
+            }),
+          );
+        };
+        mk(sx + 28, 'chevronLeft', row.onPrev);
+        mk(sx + stepW - 28, 'chevronRight', row.onNext);
+      }
+    });
+  }
+
+  private renderRolesTab(
+    dc: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    isAuth: boolean,
+    s: MatchSettings,
+  ): void {
+    dc.add(
+      uiText(
+        this,
+        x,
+        y,
+        !s.specialRoles
+          ? 'Ruoli speciali disattivati (modalità Classico) — attivali nelle Regole'
+          : isAuth
+            ? 'Tocca un ruolo per includerlo o escluderlo'
+            : 'Solo il Comandante può modificare i ruoli',
+        'caption',
+        { color: s.specialRoles ? Css.textMuted : Css.warning },
+      ),
+    );
+    const cols = 2;
+    const gap = Space.sm;
+    const cardW = (w - gap) / cols;
+    const cardH = 118;
+    TOGGLEABLE_ROLES.forEach((rid, idx) => {
+      const rd = ROLES[rid];
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      const cx = x + c * (cardW + gap);
+      const cy = y + 30 + r * (cardH + gap);
+      const on = s.enabledRoles?.[rid] !== false;
+      const accent = hexToNum(rd.color);
+      const g = this.add.graphics();
+      drawCard(g, cx, cy, cardW, cardH, {
+        fill: on ? mixColor(Colors.surface1, accent, 0.08) : Colors.surface0,
+        stroke: on ? mixColor(Colors.line, accent, 0.6) : Colors.line,
+        radius: 12,
+        accentBar: on ? accent : Colors.disabled,
+      });
+      dc.add(g);
+      const teamLbl = rd.team === 'eclipse' ? 'ECLISSI' : rd.team === 'crew' ? 'EQUIPAGGIO' : 'NEUTRALE';
+      const teamCol = rd.team === 'eclipse' ? Colors.danger : rd.team === 'crew' ? Colors.primary : Colors.warning;
+      dc.add(
+        uiText(this, cx + 26, cy + 16, rd.name.toUpperCase(), 'h3', {
+          size: 15,
+          color: on ? Css.textPrimary : Css.textDim,
+          wordWrap: { width: cardW - 130 },
+        }),
+      );
+      dc.add(
+        uiText(this, cx + 26, cy + 48, rd.tagline, 'bodySm', {
+          size: 16,
+          color: on ? Css.textMuted : Css.textDim,
+          wordWrap: { width: cardW - 120 },
+          maxLines: 3,
+        }),
+      );
+      dc.add(createChip(this, cx + cardW - 100, cy + 24, teamLbl, { accent: on ? teamCol : Colors.disabled, size: 10 }));
+
+      // switch
+      const swX = cx + cardW - 82;
+      const swY = cy + cardH - 40;
+      const sw = this.add.graphics();
+      sw.fillStyle(on ? accent : Colors.surface3, on ? 0.9 : 1);
+      sw.fillRoundedRect(swX, swY, 62, 28, 14);
+      sw.fillStyle(on ? Colors.void : Colors.textDim, 1);
+      sw.fillCircle(on ? swX + 48 : swX + 14, swY + 14, 10);
+      dc.add(sw);
+
+      if (isAuth) {
+        const hit = this.add
+          .rectangle(cx + cardW / 2, cy + cardH / 2, cardW, cardH, 0xffffff, 0)
+          .setInteractive({ useHandCursor: true });
+        hit.on('pointerup', () => {
+          SoundEngine.playSfx('ui_click');
+          GameSession.updateSettings({
+            enabledRoles: { ...s.enabledRoles, [rid]: !on },
+          });
+        });
+        dc.add(hit);
+      }
+    });
   }
 }

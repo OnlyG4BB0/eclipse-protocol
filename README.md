@@ -3,7 +3,7 @@
 **Gioca subito nel browser:** [https://onlyg4bb0.github.io/eclipse-protocol/](https://onlyg4bb0.github.io/eclipse-protocol/)  
 **Scarica l'App Android (.APK) ottimizzata con cross-play P2P:** [eclipse-protocol.apk](https://onlyg4bb0.github.io/eclipse-protocol/downloads/eclipse-protocol.apk)
 
-Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D**, progettato da **Only_G4bb0** in collaborazione con **Kiri (Game designer)**. Funziona in **singleplayer contro Bot tattici** e in **Multiplayer Online P2P** cross-play (PC Browser ↔ Mobile Browser ↔ App Android APK) tramite codici stanza a 5 caratteri o link d'invito diretto `?room=CODICE`.
+Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D**, progettato da **Only_G4bb0**. Funziona in **singleplayer contro Bot tattici** e in **Multiplayer Online P2P** cross-play (PC Browser ↔ Mobile Browser ↔ App Android APK) tramite codici stanza a 5 caratteri o link d'invito diretto `?room=CODICE`.
 
 ## Novità v1.2.0
 
@@ -36,4 +36,3 @@ Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D
 ## Crediti
 
 - **Creatore:** Only_G4bb0
-- **Collaborazione:** Kiri *(Game designer & Co-creazione)*

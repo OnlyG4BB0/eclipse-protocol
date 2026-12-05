@@ -28,7 +28,7 @@ import {
 import type { LobbySlot, MatchState, PlayerInputCmd, PublicSnapshot } from '../game/state';
 import { castVote } from '../game/voting';
 import type { EmoteId, MatchSettings, SabotageKind, SuitLook } from '../types';
-import { isValidClientMsg, type ClientToHostMsg, type HostToClientMsg } from './protocol';
+import { isMismatchedHello, isValidClientMsg, VERSION_MISMATCH_REASON, type ClientToHostMsg, type HostToClientMsg } from './protocol';
 import { ProximityVoice } from './voice';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -120,6 +120,7 @@ class GameSessionManager {
     }
     this.clientConns.clear();
     this.peerIdByPlayerId.clear();
+    ProximityVoice.detachPeer();
     this.clientLastEventId.clear();
     if (this.hostConn) {
       try {
@@ -168,6 +169,8 @@ class GameSessionManager {
 
   async createOnlineRoom(): Promise<string> {
     this.disconnect();
+    // Called from the "Crea stanza" click: safe moment to re-arm a saved proximity-voice preference.
+    void ProximityVoice.restoreFromPrefs();
     const prefs = loadPrefs();
     const code = generateRoomCode();
     const peerId = `${PEER_ROOM_PREFIX}${code}`;
@@ -214,6 +217,7 @@ class GameSessionManager {
 
   async joinOnlineRoom(rawCode: string): Promise<void> {
     this.disconnect();
+    void ProximityVoice.restoreFromPrefs();
     const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
     if (code.length < 4) {
       throw new Error('Inserisci un codice stanza valido (5 caratteri).');
@@ -228,7 +232,7 @@ class GameSessionManager {
         if (!settled) {
           settled = true;
           this.disconnect();
-          reject(new Error('Connessione scaduta: verifica il codice stanza.'));
+          reject(new Error('Connessione scaduta: verifica il codice stanza e che l’host usi la stessa versione del gioco.'));
         }
       }, 9000);
 
@@ -239,9 +243,6 @@ class GameSessionManager {
         const conn = peer.connect(hostPeerId, { reliable: true });
         this.hostConn = conn;
         this.peerIdByPlayerId.set('p_host', hostPeerId);
-        if (ProximityVoice.isEnabled()) {
-          ProximityVoice.callPeer(peer, hostPeerId);
-        }
 
         conn.on('open', () => {
           this.mode = 'client';
@@ -258,6 +259,15 @@ class GameSessionManager {
         conn.on('data', (raw) => {
           const msg = raw as HostToClientMsg;
           if (!msg || typeof msg !== 'object') return;
+          if (msg.t === 'lobby_state' && msg.ver !== PROTOCOL_VERSION) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              this.disconnect();
+              reject(new Error(VERSION_MISMATCH_REASON));
+            }
+            return;
+          }
           if (msg.t === 'lobby_state') {
             this.myId = msg.yourId;
             this.roomCode = msg.roomCode;
@@ -276,7 +286,10 @@ class GameSessionManager {
           } else if (msg.t === 'snapshot') {
             this.latestSnapshot = msg.snapshot;
             this.notify();
+          } else if (msg.t === 'voice_roster') {
+            this.applyVoiceRoster(msg.peers);
           } else if (msg.t === 'return_lobby') {
+            ProximityVoice.resetGains();
             this.latestSnapshot = null;
             this.slots = msg.slots;
             this.settings = msg.settings;
@@ -285,10 +298,17 @@ class GameSessionManager {
           } else if (msg.t === 'kicked') {
             this.statusError = msg.reason;
             this.disconnect();
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              reject(new Error(msg.reason));
+            }
           }
         });
 
         conn.on('close', () => {
+          // Closed by us (kicked / version mismatch / leaving): keep the more precise reason.
+          if (this.hostConn !== conn) return;
           this.statusError = 'L’host ha chiuso la stanza.';
           this.disconnect();
         });
@@ -309,6 +329,18 @@ class GameSessionManager {
     const clientId = `p_${Math.random().toString(36).slice(2, 8)}`;
 
     conn.on('data', (raw) => {
+      if (isMismatchedHello(raw)) {
+        // Different build (other maps / ids): tell the player to update instead of ignoring them.
+        conn.send({ t: 'kicked', reason: VERSION_MISMATCH_REASON } satisfies HostToClientMsg);
+        setTimeout(() => {
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+        }, 800);
+        return;
+      }
       if (!isValidClientMsg(raw)) return;
       this.handleClientMessage(clientId, conn, raw);
     });
@@ -317,7 +349,9 @@ class GameSessionManager {
       this.clientConns.delete(clientId);
       this.clientLastEventId.delete(clientId);
       this.inputs.delete(clientId);
+      this.peerIdByPlayerId.delete(clientId);
       this.slots = this.slots.filter((s) => s.id !== clientId);
+      if (this.match) this.broadcastVoiceRoster();
       if (this.match) {
         const pl = this.match.players.find((p) => p.id === clientId);
         if (pl) pl.alive = false;
@@ -342,9 +376,6 @@ class GameSessionManager {
       }
       this.clientConns.set(clientId, conn);
       this.peerIdByPlayerId.set(clientId, conn.peer);
-      if (this.peer && ProximityVoice.isEnabled()) {
-        ProximityVoice.callPeer(this.peer, conn.peer);
-      }
       this.clientLastEventId.set(clientId, 0);
       this.slots = this.slots.filter((s) => !s.isBot);
       this.slots.push({
@@ -443,8 +474,38 @@ class GameSessionManager {
     this.slots = [...humans, ...bots];
   }
 
+  /** Client side: learn every member's PeerJS id and (re)build the voice mesh. */
+  private applyVoiceRoster(peers: Record<string, string>): void {
+    if (!peers || typeof peers !== 'object') return;
+    this.peerIdByPlayerId.clear();
+    const ids: string[] = [];
+    for (const [playerId, peerId] of Object.entries(peers)) {
+      if (typeof peerId !== 'string' || playerId === this.myId) continue;
+      this.peerIdByPlayerId.set(playerId, peerId);
+      ids.push(peerId);
+    }
+    ProximityVoice.setRoster(ids);
+  }
+
+  /** Host side: share the PeerJS roster so every client can call every other client (full mesh). */
+  private broadcastVoiceRoster(): void {
+    if (this.mode !== 'host' || !this.peer) return;
+    const peers: Record<string, string> = { p_host: this.peer.id };
+    for (const [cid, conn] of this.clientConns.entries()) peers[cid] = conn.peer;
+    ProximityVoice.setRoster([...this.clientConns.values()].map((c) => c.peer));
+    const msg = { t: 'voice_roster', peers } satisfies HostToClientMsg;
+    for (const conn of this.clientConns.values()) {
+      try {
+        conn.send(msg);
+      } catch {
+        // ignore closed channel
+      }
+    }
+  }
+
   private broadcastLobby(): void {
     if (this.mode !== 'host') return;
+    this.broadcastVoiceRoster();
     for (const [cid, conn] of this.clientConns.entries()) {
       conn.send({
         t: 'lobby_state',
@@ -493,6 +554,7 @@ class GameSessionManager {
 
   returnToLobby(): void {
     if (!this.isAuthority()) return;
+    ProximityVoice.resetGains();
     if (this.simInterval !== null) {
       clearInterval(this.simInterval);
       this.simInterval = null;

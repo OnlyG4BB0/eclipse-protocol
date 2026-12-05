@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { SPRITE_H, SPRITE_W } from '../../config';
 import { getSuitColor, getVisorColor, type SuitColorDef, type VisorColorDef } from '../../content/cosmetics';
 import type { SuitLook } from '../../types';
+import { ShelfPacker, type AtlasRect } from './atlasLayout';
 
 const OUTLINE = '#080b14';
 
@@ -17,16 +18,22 @@ class PixelCanvas {
   readonly w: number;
   readonly h: number;
 
-  constructor(w: number, h: number) {
+  private outlineMask: Uint8Array | null = null;
+
+  constructor(w: number, h: number, willReadFrequently = false) {
     this.w = w;
     this.h = h;
     this.canvas = document.createElement('canvas');
     this.canvas.width = w;
     this.canvas.height = h;
-    const ctx = this.canvas.getContext('2d');
+    const ctx = this.canvas.getContext('2d', { willReadFrequently });
     if (!ctx) throw new Error('2D canvas unavailable');
     ctx.imageSmoothingEnabled = false;
     this.ctx = ctx;
+  }
+
+  clear(): void {
+    this.ctx.clearRect(0, 0, this.w, this.h);
   }
 
   px(x: number, y: number, color: string): void {
@@ -107,31 +114,31 @@ class PixelCanvas {
   }
 
   applyOutline(outlineColor = OUTLINE): void {
-    const img = this.ctx.getImageData(0, 0, this.w, this.h);
+    const w = this.w;
+    const h = this.h;
+    const img = this.ctx.getImageData(0, 0, w, h);
     const d = img.data;
     const [or, og, ob] = hexToRgb(outlineColor);
-    const toOutline: [number, number][] = [];
+    if (!this.outlineMask) this.outlineMask = new Uint8Array(w * h);
+    const mask = this.outlineMask;
+    for (let i = 0; i < w * h; i++) mask[i] = (d[i * 4 + 3] ?? 0) > 20 ? 1 : 0;
 
-    const hasAlpha = (x: number, y: number): boolean => {
-      if (x < 0 || y < 0 || x >= this.w || y >= this.h) return false;
-      return (d[(y * this.w + x) * 4 + 3] ?? 0) > 20;
-    };
-
-    for (let y = 0; y < this.h; y++) {
-      for (let x = 0; x < this.w; x++) {
-        if (hasAlpha(x, y)) continue;
-        if (hasAlpha(x - 1, y) || hasAlpha(x + 1, y) || hasAlpha(x, y - 1) || hasAlpha(x, y + 1)) {
-          toOutline.push([x, y]);
-        }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (mask[i] === 1) continue;
+        const near =
+          (x > 0 && mask[i - 1] === 1) ||
+          (x < w - 1 && mask[i + 1] === 1) ||
+          (y > 0 && mask[i - w] === 1) ||
+          (y < h - 1 && mask[i + w] === 1);
+        if (!near) continue;
+        const idx = i * 4;
+        d[idx] = or;
+        d[idx + 1] = og;
+        d[idx + 2] = ob;
+        d[idx + 3] = 255;
       }
-    }
-
-    for (const [x, y] of toOutline) {
-      const idx = (y * this.w + x) * 4;
-      d[idx] = or;
-      d[idx + 1] = og;
-      d[idx + 2] = ob;
-      d[idx + 3] = 255;
     }
     this.ctx.putImageData(img, 0, 0);
   }
@@ -493,13 +500,14 @@ function drawHandProp(pc: PixelCanvas, hand: string, ax: number, ay: number, fra
 }
 
 function drawOperativeFrame(
+  pc: PixelCanvas,
   suit: SuitColorDef,
   visor: VisorColorDef,
   look: SuitLook,
   pose: PoseParams,
   frameIdx: number,
-): HTMLCanvasElement {
-  const pc = new PixelCanvas(SPRITE_W, SPRITE_H);
+): void {
+  pc.clear();
   const cx = 24 + (pose.shiftX ?? 0);
   const baseTop = 16 + pose.bobY + (pose.crouch ?? 0);
 
@@ -612,12 +620,10 @@ function drawOperativeFrame(
     pc.px(cx + 16 + r, torsoY - 12, visor.glow);
     pc.px(cx + 18 + r, torsoY - 9, visor.core);
   }
-
-  return pc.canvas;
 }
 
-function drawDeathCollapseFrame(suit: SuitColorDef, visor: VisorColorDef, frameIdx: number): HTMLCanvasElement {
-  const pc = new PixelCanvas(64, 52);
+function drawDeathCollapseFrame(pc: PixelCanvas, suit: SuitColorDef, visor: VisorColorDef, frameIdx: number): void {
+  pc.clear();
   if (frameIdx === 0) {
     pc.roundedRect(22, 10, 20, 18, 5, suit.primary);
     pc.roundedRect(24, 28, 16, 16, 3, suit.shadow);
@@ -655,11 +661,10 @@ function drawDeathCollapseFrame(suit: SuitColorDef, visor: VisorColorDef, frameI
     }
   }
   pc.applyOutline(OUTLINE);
-  return pc.canvas;
 }
 
-function drawParasiteFrame(suit: SuitColorDef, frameIdx: number, lunging = false): HTMLCanvasElement {
-  const pc = new PixelCanvas(64, 68);
+function drawParasiteFrame(pc: PixelCanvas, suit: SuitColorDef, frameIdx: number, lunging = false): void {
+  pc.clear();
   const cx = lunging ? 34 + (frameIdx % 2) * 2 : 32;
   const bob = frameIdx % 2 === 0 ? 0 : -1;
   const top = 14 + bob;
@@ -704,7 +709,6 @@ function drawParasiteFrame(suit: SuitColorDef, frameIdx: number, lunging = false
   pc.roundedRect(cx + 10, top + 20, 6, 12, 2, '#ff2a6d');
 
   pc.applyOutline(OUTLINE);
-  return pc.canvas;
 }
 
 const WALK_LEG_L: readonly [number, number][] = [
@@ -716,51 +720,92 @@ const WALK_LEG_R: readonly [number, number][] = [
 const WALK_BOB: readonly number[] = [0, -1, -2, 0, 0, -1, -2, 0];
 const WALK_ARM: readonly number[] = [-3, -1, 1, 3, 3, 1, -1, -3];
 
-function registerCanvasTexture(scene: Phaser.Scene, key: string, canvas: HTMLCanvasElement): void {
-  if (scene.textures.exists(key)) return;
-  const tex = scene.textures.addCanvas(key, canvas);
-  tex?.setFilter(Phaser.Textures.FilterMode.NEAREST);
-}
+// ---------------------------------------------------------------------------
+// Operative animation catalogue
+// ---------------------------------------------------------------------------
 
-export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): string {
-  const baseKey = `op_${look.suit}_${look.pattern}_${look.visor}_${look.helmet}_${look.neck}_${look.hand}_${look.back}`;
-  if (scene.textures.exists(`${baseKey}_idle_0`)) {
-    return baseKey;
+export type OperativeAnim =
+  | 'idle'
+  | 'walk'
+  | 'scan'
+  | 'wave'
+  | 'dance'
+  | 'ghost'
+  | 'death'
+  | 'corpse'
+  | 'parasite'
+  | 'lunge';
+
+export type OperativeAnimSpec = {
+  readonly anim: OperativeAnim;
+  readonly count: number;
+  readonly frameRate: number;
+  readonly repeat: number;
+};
+
+/** Every animation generated per look, with frame counts and playback settings. */
+export const OPERATIVE_ANIMS: readonly OperativeAnimSpec[] = [
+  { anim: 'idle', count: 8, frameRate: 9, repeat: -1 },
+  { anim: 'walk', count: 8, frameRate: 15, repeat: -1 },
+  { anim: 'scan', count: 6, frameRate: 10, repeat: -1 },
+  { anim: 'wave', count: 6, frameRate: 10, repeat: -1 },
+  { anim: 'dance', count: 6, frameRate: 11, repeat: -1 },
+  { anim: 'ghost', count: 6, frameRate: 8, repeat: -1 },
+  { anim: 'death', count: 6, frameRate: 11, repeat: 0 },
+  { anim: 'corpse', count: 4, frameRate: 4, repeat: -1 },
+  { anim: 'parasite', count: 8, frameRate: 13, repeat: -1 },
+  { anim: 'lunge', count: 6, frameRate: 15, repeat: -1 },
+];
+
+const ANIM_COUNT: Readonly<Record<OperativeAnim, number>> = {
+  idle: 8,
+  walk: 8,
+  scan: 6,
+  wave: 6,
+  dance: 6,
+  ghost: 6,
+  death: 6,
+  corpse: 4,
+  parasite: 8,
+  lunge: 6,
+};
+
+const DEATH_W = 64;
+const DEATH_H = 52;
+const PARASITE_W = 64;
+const PARASITE_H = 68;
+
+/** 0 = standing operative, 1 = death collapse, 2 = parasite form. */
+type FrameKind = 0 | 1 | 2;
+type FrameSpec = {
+  readonly name: string;
+  readonly anim: OperativeAnim;
+  readonly idx: number;
+  readonly kind: FrameKind;
+  readonly w: number;
+  readonly h: number;
+};
+
+/** Frames that are actually drawn (corpse frames re-use the death_3 / death_4 regions). */
+const DRAWN_FRAMES: readonly FrameSpec[] = (() => {
+  const out: FrameSpec[] = [];
+  for (const spec of OPERATIVE_ANIMS) {
+    if (spec.anim === 'corpse') continue;
+    const kind: FrameKind = spec.anim === 'death' ? 1 : spec.anim === 'parasite' || spec.anim === 'lunge' ? 2 : 0;
+    const w = kind === 0 ? SPRITE_W : kind === 1 ? DEATH_W : PARASITE_W;
+    const h = kind === 0 ? SPRITE_H : kind === 1 ? DEATH_H : PARASITE_H;
+    for (let i = 0; i < spec.count; i++) out.push({ name: `${spec.anim}_${i}`, anim: spec.anim, idx: i, kind, w, h });
   }
+  return out;
+})();
+const CORPSE_SOURCE_DEATH_FRAME: readonly number[] = [3, 4, 3, 4];
 
-  const suit = getSuitColor(look.suit);
-  const visor = getVisorColor(look.visor);
-
-  for (let i = 0; i < 8; i++) {
-    const bobY = i >= 3 && i <= 5 ? 1 : 0;
-    const c = drawOperativeFrame(
-      suit,
-      visor,
-      look,
-      {
-        bobY,
-        leftLegX: 0,
-        leftLegY: 0,
-        rightLegX: 0,
-        rightLegY: 0,
-        leftArmY: bobY,
-        rightArmY: 0,
-        visorSweep: i < 5 ? i * 2 : -1,
-        ledOn: i < 4,
-      },
-      i,
-    );
-    registerCanvasTexture(scene, `${baseKey}_idle_${i}`, c);
-  }
-
-  for (let i = 0; i < 8; i++) {
-    const [llx, lly] = WALK_LEG_L[i]!;
-    const [rlx, rly] = WALK_LEG_R[i]!;
-    const c = drawOperativeFrame(
-      suit,
-      visor,
-      look,
-      {
+function poseFor(anim: OperativeAnim, i: number): PoseParams {
+  switch (anim) {
+    case 'walk': {
+      const [llx, lly] = WALK_LEG_L[i]!;
+      const [rlx, rly] = WALK_LEG_R[i]!;
+      return {
         bobY: WALK_BOB[i]!,
         leftLegX: llx,
         leftLegY: lly,
@@ -770,18 +815,10 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
         rightArmY: -WALK_ARM[i]!,
         thrusterFlame: i === 1 || i === 5,
         ledOn: i % 2 === 0,
-      },
-      i,
-    );
-    registerCanvasTexture(scene, `${baseKey}_walk_${i}`, c);
-  }
-
-  for (let i = 0; i < 6; i++) {
-    const c = drawOperativeFrame(
-      suit,
-      visor,
-      look,
-      {
+      };
+    }
+    case 'scan':
+      return {
         bobY: i % 2 === 0 ? 0 : 1,
         leftLegX: 0,
         leftLegY: 0,
@@ -791,18 +828,9 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
         rightArmY: -2,
         scanning: true,
         ledOn: true,
-      },
-      i,
-    );
-    registerCanvasTexture(scene, `${baseKey}_scan_${i}`, c);
-  }
-
-  for (let i = 0; i < 6; i++) {
-    const c = drawOperativeFrame(
-      suit,
-      visor,
-      look,
-      {
+      };
+    case 'wave':
+      return {
         bobY: i % 2 === 0 ? -1 : 0,
         leftLegX: 0,
         leftLegY: 0,
@@ -812,22 +840,11 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
         rightArmY: 0,
         waving: true,
         ledOn: true,
-      },
-      i,
-    );
-    registerCanvasTexture(scene, `${baseKey}_wave_${i}`, c);
-  }
-
-  for (let i = 0; i < 6; i++) {
-    const bounce = i % 2 === 0 ? -3 : 1;
-    const shift = i < 3 ? -2 : 2;
-    const c = drawOperativeFrame(
-      suit,
-      visor,
-      look,
-      {
-        bobY: bounce,
-        shiftX: shift,
+      };
+    case 'dance':
+      return {
+        bobY: i % 2 === 0 ? -3 : 1,
+        shiftX: i < 3 ? -2 : 2,
         leftLegX: i % 2 === 0 ? -2 : 1,
         leftLegY: i % 2 === 0 ? -2 : 0,
         rightLegX: i % 2 === 0 ? 2 : -1,
@@ -839,18 +856,9 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
         thrusterFlame: i % 2 === 0,
         visorSweep: i * 2,
         ledOn: true,
-      },
-      i,
-    );
-    registerCanvasTexture(scene, `${baseKey}_dance_${i}`, c);
-  }
-
-  for (let i = 0; i < 6; i++) {
-    const c = drawOperativeFrame(
-      suit,
-      visor,
-      look,
-      {
+      };
+    case 'ghost':
+      return {
         bobY: Math.round(Math.sin((i / 3) * Math.PI) * 1.5),
         leftLegX: 0,
         leftLegY: 0,
@@ -860,74 +868,349 @@ export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): st
         rightArmY: 0,
         ghostFrame: i,
         ledOn: true,
-      },
-      i,
-    );
-    registerCanvasTexture(scene, `${baseKey}_ghost_${i}`, c);
-  }
-
-  for (let i = 0; i < 6; i++) {
-    registerCanvasTexture(scene, `${baseKey}_death_${i}`, drawDeathCollapseFrame(suit, visor, i));
-  }
-  for (let i = 0; i < 4; i++) {
-    registerCanvasTexture(scene, `${baseKey}_corpse_${i}`, drawDeathCollapseFrame(suit, visor, 3 + (i % 2)));
-  }
-
-  for (let i = 0; i < 8; i++) {
-    registerCanvasTexture(scene, `${baseKey}_parasite_${i}`, drawParasiteFrame(suit, i, false));
-  }
-  for (let i = 0; i < 6; i++) {
-    registerCanvasTexture(scene, `${baseKey}_lunge_${i}`, drawParasiteFrame(suit, i, true));
-  }
-
-  const mkAnim = (suffix: string, count: number, frameRate: number, repeat = -1): void => {
-    const animKey = `${baseKey}_${suffix}`;
-    if (scene.anims.exists(animKey)) return;
-    const frames: Phaser.Types.Animations.AnimationFrame[] = [];
-    for (let i = 0; i < count; i++) {
-      frames.push({ key: `${baseKey}_${suffix}_${i}` });
+      };
+    case 'idle':
+    default: {
+      const bobY = i >= 3 && i <= 5 ? 1 : 0;
+      return {
+        bobY,
+        leftLegX: 0,
+        leftLegY: 0,
+        rightLegX: 0,
+        rightLegY: 0,
+        leftArmY: bobY,
+        rightArmY: 0,
+        visorSweep: i < 5 ? i * 2 : -1,
+        ledOn: i < 4,
+      };
     }
-    scene.anims.create({
-      key: animKey,
-      frames,
-      frameRate,
-      repeat,
-    });
+  }
+}
+
+// Scratch canvases re-used for every frame (one per frame size) instead of 60+ throwaway canvases per look.
+let scratchOperative: PixelCanvas | null = null;
+let scratchDeath: PixelCanvas | null = null;
+let scratchParasite: PixelCanvas | null = null;
+
+function drawFrameSpec(spec: FrameSpec, suit: SuitColorDef, visor: VisorColorDef, look: SuitLook): PixelCanvas {
+  if (spec.kind === 1) {
+    scratchDeath ??= new PixelCanvas(DEATH_W, DEATH_H, true);
+    drawDeathCollapseFrame(scratchDeath, suit, visor, spec.idx);
+    return scratchDeath;
+  }
+  if (spec.kind === 2) {
+    scratchParasite ??= new PixelCanvas(PARASITE_W, PARASITE_H, true);
+    drawParasiteFrame(scratchParasite, suit, spec.idx, spec.anim === 'lunge');
+    return scratchParasite;
+  }
+  scratchOperative ??= new PixelCanvas(SPRITE_W, SPRITE_H, true);
+  drawOperativeFrame(scratchOperative, suit, visor, look, poseFor(spec.anim, spec.idx), spec.idx);
+  return scratchOperative;
+}
+
+// ---------------------------------------------------------------------------
+// Shared atlas pages
+// ---------------------------------------------------------------------------
+//
+// Every look's frames are packed into shared 1024x1024 canvas pages (≈3 looks per page),
+// so a whole lobby of operatives renders from a handful of GPU textures instead of 64
+// separate textures per look. For each look we register:
+//   - texture `baseKey` with named frames 'idle_0' … 'lunge_5' (+ 'corpse_0..3'),
+//   - compatibility textures `${baseKey}_idle_0` etc. (frame '__BASE') for legacy callers.
+// All of them share the page's TextureSource, i.e. the very same WebGL texture, so they
+// never cost an extra upload or texture bind.
+
+const ATLAS_PAGE_SIZE = 1024;
+const ATLAS_GUTTER = 2;
+
+type AtlasPage = {
+  readonly key: string;
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  readonly packer: ShelfPacker;
+  texture: Phaser.Textures.Texture | null;
+  dirty: boolean;
+};
+
+type AtlasState = {
+  readonly pages: AtlasPage[];
+  flushQueued: boolean;
+};
+
+const atlasStates = new WeakMap<Phaser.Textures.TextureManager, AtlasState>();
+
+function getAtlasState(mgr: Phaser.Textures.TextureManager): AtlasState {
+  let st = atlasStates.get(mgr);
+  if (!st) {
+    st = { pages: [], flushQueued: false };
+    atlasStates.set(mgr, st);
+  }
+  return st;
+}
+
+function createAtlasPage(mgr: Phaser.Textures.TextureManager, state: AtlasState): AtlasPage {
+  let n = state.pages.length;
+  while (mgr.exists(`__op_atlas_${n}`)) n++;
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_PAGE_SIZE;
+  canvas.height = ATLAS_PAGE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas unavailable');
+  ctx.imageSmoothingEnabled = false;
+  const page: AtlasPage = {
+    key: `__op_atlas_${n}`,
+    canvas,
+    ctx,
+    packer: new ShelfPacker(ATLAS_PAGE_SIZE, ATLAS_PAGE_SIZE, ATLAS_GUTTER),
+    texture: null,
+    dirty: false,
   };
+  state.pages.push(page);
+  return page;
+}
 
-  mkAnim('idle', 8, 9);
-  mkAnim('walk', 8, 15);
-  mkAnim('scan', 6, 10);
-  mkAnim('wave', 6, 10);
-  mkAnim('dance', 6, 11);
-  mkAnim('ghost', 6, 8);
-  mkAnim('death', 6, 11, 0);
-  mkAnim('corpse', 4, 4);
-  mkAnim('parasite', 8, 13);
-  mkAnim('lunge', 6, 15);
+/** Re-uploads pages that received new looks — once per rendered frame, right before rendering. */
+function queueAtlasFlush(game: Phaser.Game, state: AtlasState): void {
+  if (state.flushQueued) return;
+  state.flushQueued = true;
+  game.events.once(Phaser.Core.Events.PRE_RENDER, () => {
+    state.flushQueued = false;
+    for (const page of state.pages) {
+      if (!page.dirty || !page.texture) continue;
+      page.dirty = false;
+      page.texture.source[0]?.update();
+      // A canvas re-upload resets the GL filter to the game default (LINEAR): restore crisp pixels.
+      page.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    }
+  });
+}
 
+/** Registers a texture that shares an existing TextureSource (same GL texture, no upload). */
+function createSharedTexture(
+  mgr: Phaser.Textures.TextureManager,
+  key: string,
+  source: Phaser.Textures.TextureSource,
+): Phaser.Textures.Texture {
+  const tex = new Phaser.Textures.Texture(mgr, key, [] as HTMLCanvasElement[]);
+  tex.source.push(source);
+  (mgr.list as Record<string, Phaser.Textures.Texture>)[key] = tex;
+  return tex;
+}
+
+/** Stable texture key for a look (also the prefix of its animation keys). */
+export function operativeLookKey(look: SuitLook): string {
+  return `op_${look.suit}_${look.pattern}_${look.visor}_${look.helmet}_${look.neck}_${look.hand}_${look.back}`;
+}
+
+/** Animation key for a look generated by `ensureOperativeTextures` (e.g. `${baseKey}_walk`). */
+export function operativeAnimKey(baseKey: string, anim: OperativeAnim): string {
+  return `${baseKey}_${anim}`;
+}
+
+/**
+ * Texture key + frame name for one operative frame, generating the look if needed:
+ * `scene.add.sprite(x, y, f.key, f.frame)` / `sprite.setTexture(f.key, f.frame)`.
+ * `idx` wraps around the animation length.
+ */
+export function operativeFrame(
+  scene: Phaser.Scene,
+  look: SuitLook,
+  anim: OperativeAnim,
+  idx = 0,
+): { key: string; frame: string } {
+  const key = ensureOperativeTextures(scene, look);
+  const n = ANIM_COUNT[anim];
+  const i = ((Math.floor(idx) % n) + n) % n;
+  return { key, frame: `${anim}_${i}` };
+}
+
+function ensureOperativeAnims(scene: Phaser.Scene, baseKey: string): void {
+  for (const spec of OPERATIVE_ANIMS) {
+    const animKey = operativeAnimKey(baseKey, spec.anim);
+    if (scene.anims.exists(animKey)) continue;
+    const frames: Phaser.Types.Animations.AnimationFrame[] = [];
+    for (let i = 0; i < spec.count; i++) frames.push({ key: baseKey, frame: `${spec.anim}_${i}` });
+    scene.anims.create({ key: animKey, frames, frameRate: spec.frameRate, repeat: spec.repeat });
+  }
+}
+
+/**
+ * Generates (once per look) every animation frame of an operative into a shared atlas page
+ * and registers the `${baseKey}_<anim>` animations. Returns `baseKey`, which is a texture
+ * whose frames are named `<anim>_<i>` (see `operativeFrame`). Legacy `${baseKey}_<anim>_<i>`
+ * texture keys keep resolving too, at no extra GPU cost.
+ */
+export function ensureOperativeTextures(scene: Phaser.Scene, look: SuitLook): string {
+  const baseKey = operativeLookKey(look);
+  const mgr = scene.textures;
+  if (mgr.exists(baseKey)) {
+    ensureOperativeAnims(scene, baseKey);
+    return baseKey;
+  }
+
+  const state = getAtlasState(mgr);
+  let page = state.pages[state.pages.length - 1];
+  let rects = page ? page.packer.packAll(DRAWN_FRAMES) : null;
+  if (!page || !rects) {
+    page = createAtlasPage(mgr, state);
+    rects = page.packer.packAll(DRAWN_FRAMES);
+  }
+  if (!rects) throw new Error('Operative atlas page too small');
+
+  const suit = getSuitColor(look.suit);
+  const visor = getVisorColor(look.visor);
+  for (let i = 0; i < DRAWN_FRAMES.length; i++) {
+    const spec = DRAWN_FRAMES[i]!;
+    const r = rects[i]!;
+    const pc = drawFrameSpec(spec, suit, visor, look);
+    page.ctx.drawImage(pc.canvas, 0, 0, spec.w, spec.h, r.x, r.y, spec.w, spec.h);
+  }
+
+  if (!page.texture) {
+    // First look on a fresh page: the initial upload already contains its frames.
+    const created = mgr.create(page.key, page.canvas);
+    if (!created) throw new Error(`Atlas key clash: ${page.key}`);
+    created.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    page.texture = created;
+  } else {
+    page.dirty = true;
+    queueAtlasFlush(scene.game, state);
+  }
+
+  const source = page.texture.source[0]!;
+  const lookTex = createSharedTexture(mgr, baseKey, source);
+  const deathRects: AtlasRect[] = [];
+  for (let i = 0; i < DRAWN_FRAMES.length; i++) {
+    const spec = DRAWN_FRAMES[i]!;
+    const r = rects[i]!;
+    lookTex.add(spec.name, 0, r.x, r.y, r.w, r.h);
+    if (spec.anim === 'death') deathRects[spec.idx] = r;
+    const compatKey = `${baseKey}_${spec.name}`;
+    if (!mgr.exists(compatKey)) createSharedTexture(mgr, compatKey, source).add('__BASE', 0, r.x, r.y, r.w, r.h);
+  }
+  for (let i = 0; i < CORPSE_SOURCE_DEATH_FRAME.length; i++) {
+    const r = deathRects[CORPSE_SOURCE_DEATH_FRAME[i]!]!;
+    lookTex.add(`corpse_${i}`, 0, r.x, r.y, r.w, r.h);
+    const compatKey = `${baseKey}_corpse_${i}`;
+    if (!mgr.exists(compatKey)) createSharedTexture(mgr, compatKey, source).add('__BASE', 0, r.x, r.y, r.w, r.h);
+  }
+
+  ensureOperativeAnims(scene, baseKey);
   return baseKey;
 }
 
+// ---------------------------------------------------------------------------
+// Shared world / FX textures
+// ---------------------------------------------------------------------------
+
+function registerCanvasTexture(
+  scene: Phaser.Scene,
+  key: string,
+  canvas: HTMLCanvasElement,
+  filter: Phaser.Textures.FilterMode = Phaser.Textures.FilterMode.NEAREST,
+): void {
+  if (scene.textures.exists(key)) return;
+  const tex = scene.textures.addCanvas(key, canvas);
+  tex?.setFilter(filter);
+}
+
+function softCanvas(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (ctx) draw(ctx);
+  return c;
+}
+
+/**
+ * Creates the shared prop / particle textures (idempotent per key):
+ * fx_pixel, fx_spark, fx_bubble, fx_soft (radial glow), fx_ring (shockwave ring),
+ * fx_shadow (soft contact shadow), fx_note (music note), prop_vent_*, prop_cam_*.
+ */
 export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
-  if (scene.textures.exists('fx_pixel')) return;
+  const has = (k: string): boolean => scene.textures.exists(k);
+  const LINEAR = Phaser.Textures.FilterMode.LINEAR;
 
-  const p = new PixelCanvas(4, 4);
-  p.rect(0, 0, 4, 4, '#ffffff');
-  registerCanvasTexture(scene, 'fx_pixel', p.canvas);
+  if (!has('fx_pixel')) {
+    const p = new PixelCanvas(4, 4);
+    p.rect(0, 0, 4, 4, '#ffffff');
+    registerCanvasTexture(scene, 'fx_pixel', p.canvas);
+  }
 
-  const spk = new PixelCanvas(6, 6);
-  spk.rect(2, 0, 2, 6, '#ffffff');
-  spk.rect(0, 2, 6, 2, '#ffffff');
-  registerCanvasTexture(scene, 'fx_spark', spk.canvas);
+  if (!has('fx_spark')) {
+    const spk = new PixelCanvas(6, 6);
+    spk.rect(2, 0, 2, 6, '#ffffff');
+    spk.rect(0, 2, 6, 2, '#ffffff');
+    registerCanvasTexture(scene, 'fx_spark', spk.canvas);
+  }
 
-  const bub = new PixelCanvas(8, 8);
-  bub.ellipse(4, 4, 3.2, 3.2, 'rgba(103, 232, 249, 0.35)');
-  bub.px(2, 2, '#ffffff');
-  bub.px(3, 2, '#cffafe');
-  registerCanvasTexture(scene, 'fx_bubble', bub.canvas);
+  if (!has('fx_bubble')) {
+    const bub = new PixelCanvas(8, 8);
+    bub.ellipse(4, 4, 3.2, 3.2, 'rgba(103, 232, 249, 0.35)');
+    bub.px(2, 2, '#ffffff');
+    bub.px(3, 2, '#cffafe');
+    registerCanvasTexture(scene, 'fx_bubble', bub.canvas);
+  }
+
+  if (!has('fx_soft')) {
+    const c = softCanvas(64, 64, (ctx) => {
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.22, 'rgba(255,255,255,0.78)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.28)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+    });
+    registerCanvasTexture(scene, 'fx_soft', c, LINEAR);
+  }
+
+  if (!has('fx_ring')) {
+    const c = softCanvas(64, 64, (ctx) => {
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(32, 32, 27, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,1)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(32, 32, 27, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    registerCanvasTexture(scene, 'fx_ring', c, LINEAR);
+  }
+
+  if (!has('fx_shadow')) {
+    const c = softCanvas(64, 32, (ctx) => {
+      ctx.translate(32, 16);
+      ctx.scale(1, 0.5);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 31);
+      g.addColorStop(0, 'rgba(2,4,10,0.95)');
+      g.addColorStop(0.55, 'rgba(2,4,10,0.7)');
+      g.addColorStop(1, 'rgba(2,4,10,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 31, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    registerCanvasTexture(scene, 'fx_shadow', c, LINEAR);
+  }
+
+  if (!has('fx_note')) {
+    const n = new PixelCanvas(9, 12);
+    n.rect(5, 1, 1, 8, '#ffffff');
+    n.rect(6, 1, 2, 1, '#ffffff');
+    n.rect(7, 2, 1, 2, '#ffffff');
+    n.ellipse(3.5, 8.5, 2.6, 1.9, '#ffffff');
+    n.applyOutline('#05070f');
+    registerCanvasTexture(scene, 'fx_note', n.canvas);
+  }
 
   for (const open of [false, true]) {
+    const key = open ? 'prop_vent_open' : 'prop_vent_closed';
+    if (has(key)) continue;
     const vc = new PixelCanvas(40, 28);
     vc.roundedRect(2, 4, 36, 22, 3, '#1e293b');
     vc.roundedRect(4, 6, 32, 18, 2, open ? '#05070f' : '#334155');
@@ -946,10 +1229,12 @@ export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
     vc.px(5, 22, '#94a3b8');
     vc.px(34, 22, '#94a3b8');
     vc.applyOutline(OUTLINE);
-    registerCanvasTexture(scene, open ? 'prop_vent_open' : 'prop_vent_closed', vc.canvas);
+    registerCanvasTexture(scene, key, vc.canvas);
   }
 
   for (const active of [false, true]) {
+    const key = active ? 'prop_cam_on' : 'prop_cam_off';
+    if (has(key)) continue;
     const cc = new PixelCanvas(24, 20);
     cc.rect(2, 8, 6, 4, '#334155');
     cc.roundedRect(6, 5, 13, 9, 2, '#cbd5e1');
@@ -957,6 +1242,6 @@ export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
     cc.rect(17, 7, 4, 5, '#0f172a');
     cc.rect(14, 8, 2, 2, active ? '#ff2a6d' : '#38bdf8');
     cc.applyOutline(OUTLINE);
-    registerCanvasTexture(scene, active ? 'prop_cam_on' : 'prop_cam_off', cc.canvas);
+    registerCanvasTexture(scene, key, cc.canvas);
   }
 }

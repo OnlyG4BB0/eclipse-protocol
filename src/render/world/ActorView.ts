@@ -3,26 +3,55 @@ import { SPRITE_WORLD_SCALE } from '../../config';
 import { getVisorColor } from '../../content/cosmetics';
 import type { PublicActorView } from '../../game/state';
 import type { EmoteId, SuitLook } from '../../types';
-import { ensureOperativeTextures } from '../pixel/SpriteForge';
+import { ParticlePool } from '../fx/ParticlePool';
+import { ensureOperativeTextures, ensureSharedWorldTextures, operativeAnimKey, type OperativeAnim } from '../pixel/SpriteForge';
 import { UITheme } from '../ui/Theme';
 
+/** Called every few walking steps; `isLocal` tells whether the actor is the local player. */
+export type FootstepHandler = (x: number, y: number, isLocal: boolean) => void;
+
+const SHADOW_W = 32;
+const SHADOW_H = 12;
+const GLOW_W = 26;
+const GLOW_H = 16;
+
+const NAME_COLOR_ALLY = '#ff4d7d';
+const NAME_COLOR_SELF = '#00f5d4';
+const NAME_COLOR_OTHER = '#f1f5f9';
+
+/**
+ * One operative in the world. `sync()` runs every frame for every actor, so it is written
+ * to be allocation-free in steady state: no string building, Text objects are only
+ * re-rasterised when their content actually changes, depth is only touched when it moves,
+ * and transient FX go through the scene's shared ParticlePool instead of tweens/new objects.
+ */
 export class ActorView {
   readonly root: Phaser.GameObjects.Container;
+  /** Frame stamp written by the owner to detect views whose actor disappeared. */
+  seenStamp = 0;
+
   private readonly scene: Phaser.Scene;
-  private readonly shadow: Phaser.GameObjects.Ellipse;
+  private readonly fx: ParticlePool;
+  private readonly shadow: Phaser.GameObjects.Image;
   private readonly scanPulseRing: Phaser.GameObjects.Ellipse;
   private readonly medScanRing: Phaser.GameObjects.Ellipse;
   private readonly shieldRing: Phaser.GameObjects.Ellipse;
   private readonly shieldOrb: Phaser.GameObjects.Arc;
   private readonly sprite: Phaser.GameObjects.Sprite;
-  private readonly visorGlow: Phaser.GameObjects.Ellipse;
+  private readonly visorGlow: Phaser.GameObjects.Image;
   private readonly nameLabel: Phaser.GameObjects.Text;
   private readonly badgeLabel: Phaser.GameObjects.Text;
   private readonly emoteBubble: Phaser.GameObjects.Text;
+  private readonly shadowSX: number;
+  private readonly shadowSY: number;
 
+  private readonly look: SuitLook;
   private baseKey = '';
-  private currentLookHash = '';
-  private currentAnim = '';
+  private currentAnim: OperativeAnim | '' = '';
+  private nameColor = '';
+  private badgeShown = '';
+  private emoteShown: EmoteId | null = null;
+  private lastDepth = -1;
   private targetX = 0;
   private targetY = 0;
   private initializedPos = false;
@@ -35,12 +64,17 @@ export class ActorView {
   private noteTimer = 0;
   private phaseT = Math.random() * 10;
 
-  constructor(scene: Phaser.Scene, initialLook: SuitLook, name: string) {
+  constructor(scene: Phaser.Scene, initialLook: SuitLook, name: string, fx?: ParticlePool) {
     this.scene = scene;
+    ensureSharedWorldTextures(scene);
+    this.fx = fx ?? ParticlePool.forScene(scene);
+    this.look = { ...initialLook };
     this.baseKey = ensureOperativeTextures(scene, initialLook);
-    this.currentLookHash = this.hashLook(initialLook);
 
-    this.shadow = scene.add.ellipse(0, 2, 30, 11, 0x03050a, 0.54);
+    // Soft contact shadow (single textured quad instead of a 64-gon shape).
+    this.shadowSX = SHADOW_W / 64;
+    this.shadowSY = SHADOW_H / 32;
+    this.shadow = scene.add.image(1, 2, 'fx_shadow').setScale(this.shadowSX, this.shadowSY).setAlpha(0.7);
     this.scanPulseRing = scene.add
       .ellipse(0, 2, 26, 12)
       .setStrokeStyle(2, 0x00f5d4, 0.9)
@@ -55,11 +89,14 @@ export class ActorView {
       .setVisible(false);
     this.shieldOrb = scene.add.circle(24, -24, 3.5, 0xe9d5ff, 0.95).setVisible(false);
 
-    const visorHex = Phaser.Display.Color.HexStringToColor(getVisorColor(initialLook.visor).glow).color;
-    this.visorGlow = scene.add.ellipse(4, -30, 24, 14, visorHex, 0.18);
+    this.visorGlow = scene.add
+      .image(4, -30, 'fx_soft')
+      .setDisplaySize(GLOW_W, GLOW_H)
+      .setTint(this.visorColor(initialLook))
+      .setAlpha(0.34);
 
     this.sprite = scene.add
-      .sprite(0, 0, `${this.baseKey}_idle_0`)
+      .sprite(0, 0, this.baseKey, 'idle_0')
       .setOrigin(0.5, 0.88)
       .setScale(SPRITE_WORLD_SCALE);
 
@@ -68,12 +105,13 @@ export class ActorView {
         fontFamily: UITheme.fontBody,
         fontSize: '14px',
         fontStyle: '700',
-        color: '#f1f5f9',
+        color: NAME_COLOR_OTHER,
         stroke: '#05070f',
         strokeThickness: 4,
         resolution: 2,
       })
       .setOrigin(0.5, 1);
+    this.nameColor = NAME_COLOR_OTHER;
 
     this.badgeLabel = scene.add
       .text(0, -82, '', {
@@ -115,84 +153,116 @@ export class ActorView {
     ]);
   }
 
-  private hashLook(l: SuitLook): string {
-    return `${l.suit}|${l.pattern}|${l.visor}|${l.helmet}|${l.neck}|${l.hand}|${l.back}`;
+  private visorColor(l: SuitLook): number {
+    return Phaser.Display.Color.HexStringToColor(getVisorColor(l.visor).glow).color;
   }
 
-  private playAnim(suffix: string): void {
-    const key = `${this.baseKey}_${suffix}`;
-    if (this.currentAnim === key) return;
-    this.currentAnim = key;
-    this.sprite.play(key, true);
+  /** Field-by-field compare (no string hashing every frame). */
+  private lookChanged(l: SuitLook): boolean {
+    const c = this.look;
+    return (
+      c.suit !== l.suit ||
+      c.pattern !== l.pattern ||
+      c.visor !== l.visor ||
+      c.helmet !== l.helmet ||
+      c.neck !== l.neck ||
+      c.hand !== l.hand ||
+      c.back !== l.back
+    );
   }
 
-  private spawnBurst(color: number, count: number): void {
+  private playAnim(anim: OperativeAnim): void {
+    if (this.currentAnim === anim) return;
+    this.currentAnim = anim;
+    this.sprite.play(operativeAnimKey(this.baseKey, anim), true);
+  }
+
+  /**
+   * Depth for this actor's transient FX: y-sorted just in front of the actor (same formula as
+   * `sync`), so props / wall faces standing in front of it still occlude its particles.
+   */
+  private fxDepth(): number {
+    return 100 + Math.round(this.root.y) * 0.1 + 0.03;
+  }
+
+  /** Radial spark burst + soft puff, all through the pooled particle system. */
+  private spawnBurst(color: number, count: number, smoke = false): void {
+    const ox = this.root.x;
+    const oy = this.root.y - 20;
+    const fx = this.fx;
+    const fxDepth = this.fxDepth();
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-      const dist = 16 + Math.random() * 22;
-      const px = this.scene.add
-        .image(this.root.x, this.root.y - 20, 'fx_spark')
-        .setTint(color)
-        .setDepth(260)
-        .setScale(1.2);
-      this.scene.tweens.add({
-        targets: px,
-        x: this.root.x + Math.cos(ang) * dist,
-        y: this.root.y - 20 + Math.sin(ang) * dist,
-        alpha: 0,
-        scale: 0.2,
-        duration: 360 + Math.random() * 140,
-        ease: 'Quad.easeOut',
-        onComplete: () => px.destroy(),
-      });
+      const speed = 70 + Math.random() * 70;
+      fx.emit('fx_spark', ox, oy, Math.cos(ang) * speed, Math.sin(ang) * speed, 0.36 + Math.random() * 0.14, color, 1, 1.2, 0, 0.2, fxDepth + 0.02, 3.2);
+    }
+    fx.emit('fx_soft', ox, oy, 0, 0, 0.32, color, 0.55, 0.35, 0, 1.1, fxDepth + 0.01, 0, true);
+    if (smoke) {
+      for (let i = 0; i < 5; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        fx.emit(
+          'fx_soft',
+          this.root.x + Math.cos(ang) * 8,
+          this.root.y - 4 + Math.sin(ang) * 3,
+          Math.cos(ang) * 22,
+          -18 - Math.random() * 16,
+          0.6 + Math.random() * 0.25,
+          0x94a3b8,
+          0.42,
+          0.22,
+          0,
+          0.55,
+          fxDepth,
+          1.5,
+        );
+      }
     }
   }
 
   private updateEmoteVisuals(emote: EmoteId | null, dt: number): void {
-    if (!emote) {
-      this.emoteBubble.setVisible(false);
-      this.scanPulseRing.setVisible(false);
-      return;
+    if (emote !== this.emoteShown) {
+      this.emoteShown = emote;
+      if (emote === 'wave') this.emoteBubble.setText('SALUTO // OK').setColor('#00f5d4');
+      else if (emote === 'alert') this.emoteBubble.setText('⚠ SOSPETTO!').setColor('#ffb703');
+      else if (emote === 'dance') this.emoteBubble.setText('♪ ZERO-G ♪').setColor('#c084fc');
+      else if (emote === 'scan') this.emoteBubble.setText('◉ SCANSIONE').setColor('#38ef7d');
+      this.emoteBubble.setVisible(emote !== null);
+      this.scanPulseRing.setVisible(emote === 'scan');
     }
+    if (!emote) return;
 
-    const bob = Math.sin(this.phaseT * 10) * 3;
-    this.emoteBubble.y = -92 + bob;
-    this.emoteBubble.setVisible(true);
+    this.emoteBubble.y = -92 + Math.sin(this.phaseT * 10) * 3;
 
-    if (emote === 'wave') {
-      this.emoteBubble.setText('SALUTO // OK').setColor('#00f5d4');
-      this.scanPulseRing.setVisible(false);
-    } else if (emote === 'alert') {
-      this.emoteBubble.setText('⚠ SOSPETTO!').setColor('#ffb703');
-      this.scanPulseRing.setVisible(false);
-    } else if (emote === 'dance') {
-      this.emoteBubble.setText('♪ ZERO-G ♪').setColor('#c084fc');
-      this.scanPulseRing.setVisible(false);
+    if (emote === 'dance') {
       this.noteTimer += dt;
       if (this.noteTimer >= 0.32) {
         this.noteTimer = 0;
-        const note = this.scene.add
-          .text(this.root.x + (Math.random() - 0.5) * 26, this.root.y - 54, '♪', {
-            fontFamily: UITheme.fontMono,
-            fontSize: '14px',
-            color: Math.random() > 0.5 ? '#00f5d4' : '#c084fc',
-            resolution: 2,
-          })
-          .setDepth(260);
-        this.scene.tweens.add({
-          targets: note,
-          y: note.y - 26,
-          alpha: 0,
-          duration: 550,
-          onComplete: () => note.destroy(),
-        });
+        this.fx.emit(
+          'fx_note',
+          this.root.x + (Math.random() - 0.5) * 26,
+          this.root.y - 54,
+          (Math.random() - 0.5) * 14,
+          -48,
+          0.55,
+          Math.random() > 0.5 ? 0x00f5d4 : 0xc084fc,
+          1,
+          1.5,
+          0,
+          1.5,
+          this.fxDepth() + 0.01,
+        );
       }
     } else if (emote === 'scan') {
-      this.emoteBubble.setText('◉ SCANSIONE').setColor('#38ef7d');
-      this.scanPulseRing.setVisible(true);
       const prog = (this.phaseT * 1.8) % 1;
       this.scanPulseRing.setScale(0.7 + prog * 2.1).setAlpha(1 - prog);
     }
+  }
+
+  private hideEmote(): void {
+    if (this.emoteShown === null) return;
+    this.emoteShown = null;
+    this.emoteBubble.setVisible(false);
+    this.scanPulseRing.setVisible(false);
   }
 
   sync(
@@ -200,30 +270,36 @@ export class ActorView {
     isLocal: boolean,
     visible: boolean,
     dt: number,
-    onFootstep?: (x: number, y: number) => void,
+    onFootstep?: FootstepHandler,
   ): void {
     this.phaseT += dt;
+    const root = this.root;
 
-    if (!this.initializedPos || isLocal || Phaser.Math.Distance.Between(this.root.x, this.root.y, actor.x, actor.y) > 96) {
-      this.root.setPosition(actor.x, actor.y);
+    const jumpX = actor.x - root.x;
+    const jumpY = actor.y - root.y;
+    if (!this.initializedPos || isLocal || jumpX * jumpX + jumpY * jumpY > 96 * 96) {
+      root.setPosition(actor.x, actor.y);
       this.initializedPos = true;
     } else {
       const lerp = Math.min(1, dt * 16);
-      this.root.x = Phaser.Math.Linear(this.root.x, actor.x, lerp);
-      this.root.y = Phaser.Math.Linear(this.root.y, actor.y, lerp);
+      root.x += (actor.x - root.x) * lerp;
+      root.y += (actor.y - root.y) * lerp;
     }
     this.targetX = actor.x;
     this.targetY = actor.y;
-    this.root.setDepth(100 + this.root.y * 0.1);
+    // setDepth queues a full display-list sort, so only touch it when the value moves.
+    const depth = 100 + Math.round(root.y) * 0.1;
+    if (depth !== this.lastDepth) {
+      this.lastDepth = depth;
+      root.setDepth(depth);
+    }
 
-    // Mimic Morph VFX Burst whenever displayLook changes dynamically!
-    const nextHash = this.hashLook(actor.displayLook);
-    if (nextHash !== this.currentLookHash) {
-      this.currentLookHash = nextHash;
+    // Mimic Morph VFX burst whenever displayLook changes.
+    if (this.lookChanged(actor.displayLook)) {
+      Object.assign(this.look, actor.displayLook);
       this.baseKey = ensureOperativeTextures(this.scene, actor.displayLook);
       this.currentAnim = '';
-      const vColor = Phaser.Display.Color.HexStringToColor(getVisorColor(actor.displayLook.visor).glow).color;
-      this.visorGlow.setFillStyle(vColor, 0.18);
+      this.visorGlow.setTint(this.visorColor(actor.displayLook));
       if (visible) this.spawnBurst(0xff2a6d, 10);
     }
 
@@ -233,22 +309,27 @@ export class ActorView {
       if (visible) this.spawnBurst(0xa855f7, 8);
     }
 
-    if (this.nameLabel.text !== actor.displayName) {
-      this.nameLabel.setText(actor.displayName);
+    if (this.nameLabel.text !== actor.displayName) this.nameLabel.setText(actor.displayName);
+    const nameColor = actor.knownEclipseAlly ? NAME_COLOR_ALLY : isLocal ? NAME_COLOR_SELF : NAME_COLOR_OTHER;
+    if (nameColor !== this.nameColor) {
+      // Text.setColor re-rasterises the label and re-uploads its texture: never every frame.
+      this.nameColor = nameColor;
+      this.nameLabel.setColor(nameColor);
     }
-    this.nameLabel.setColor(actor.knownEclipseAlly ? '#ff4d7d' : isLocal ? '#00f5d4' : '#f1f5f9');
 
-    if (actor.badgeText) {
-      this.badgeLabel.setText(actor.badgeText).setVisible(true);
-    } else {
-      this.badgeLabel.setVisible(false);
+    const badge = actor.badgeText ?? '';
+    if (badge !== this.badgeShown) {
+      this.badgeShown = badge;
+      if (badge) this.badgeLabel.setText(badge).setVisible(true);
+      else this.badgeLabel.setVisible(false);
     }
 
     // Vent Dive / Pop-Out animation + steam/spark burst
     if (actor.inVent !== this.wasInVent) {
       this.wasInVent = actor.inVent;
       this.ventTweening = true;
-      if (visible) this.spawnBurst(0x94a3b8, 8);
+      if (visible) this.spawnBurst(0x94a3b8, 8, true);
+      this.scene.tweens.killTweensOf(this.sprite);
       if (actor.inVent) {
         this.scene.tweens.add({
           targets: this.sprite,
@@ -280,45 +361,45 @@ export class ActorView {
     }
 
     const shouldRender = visible && (!actor.inVent || this.ventTweening);
-    this.root.setVisible(shouldRender);
+    if (root.visible !== shouldRender) root.setVisible(shouldRender);
     if (!shouldRender) return;
 
-    // Facing flip with subtle springy turn squash!
+    // Facing flip with subtle springy turn squash
     if (actor.facing !== this.lastFacing) {
       this.lastFacing = actor.facing;
       this.flipBounce = 1.0;
     }
     this.flipBounce = Math.max(0, this.flipBounce - dt * 6);
-    this.sprite.setFlipX(actor.facing < 0);
+    this.sprite.flipX = actor.facing < 0;
     this.visorGlow.x = actor.facing < 0 ? -4 : 4;
 
     if (!actor.alive) {
       this.playAnim('ghost');
-      this.root.setAlpha(0.52);
-      this.shadow.setVisible(false);
-      this.sprite.setRotation(0);
+      root.alpha = 0.52;
+      this.shadow.visible = false;
+      this.sprite.rotation = 0;
       this.sprite.y = Math.sin(this.phaseT * 3.4) * 4 - 4;
-      this.medScanRing.setVisible(false);
-      this.shieldRing.setVisible(false);
-      this.shieldOrb.setVisible(false);
-      this.updateEmoteVisuals(null, dt);
+      this.medScanRing.visible = false;
+      this.shieldRing.visible = false;
+      this.shieldOrb.visible = false;
+      this.hideEmote();
       return;
     }
 
-    this.shadow.setVisible(!actor.cloaked);
-    this.root.setAlpha(actor.cloaked ? 0.32 : 1);
+    this.shadow.visible = !actor.cloaked;
+    root.alpha = actor.cloaked ? 0.32 : 1;
 
     // Orbiting Quantum Guardian Shield visual
-    this.shieldRing.setVisible(actor.shieldedVisible);
-    this.shieldOrb.setVisible(actor.shieldedVisible);
+    this.shieldRing.visible = actor.shieldedVisible;
+    this.shieldOrb.visible = actor.shieldedVisible;
     if (actor.shieldedVisible) {
-      this.shieldRing.setAlpha(0.45 + Math.sin(this.phaseT * 6) * 0.25);
+      this.shieldRing.alpha = 0.45 + Math.sin(this.phaseT * 6) * 0.25;
       this.shieldOrb.x = Math.cos(this.phaseT * 4.2) * 24;
       this.shieldOrb.y = -24 + Math.sin(this.phaseT * 4.2) * 18;
     }
 
     // Visual MedScan hologram sweep
-    this.medScanRing.setVisible(actor.medScanning);
+    this.medScanRing.visible = actor.medScanning;
     if (actor.medScanning) {
       const scanWave = (Math.sin(this.phaseT * 6.5) + 1) * 0.5;
       this.medScanRing.y = 2 - scanWave * 46;
@@ -342,25 +423,26 @@ export class ActorView {
 
     this.updateEmoteVisuals(actor.emote, dt);
 
-    // Expressive running lean + squash-and-stretch + turn spring!
+    // Expressive running lean + squash-and-stretch + turn spring
     if (!this.ventTweening) {
       this.sprite.y = 0;
       const targetRot = actor.moving ? actor.facing * 0.055 : 0;
-      this.sprite.rotation = Phaser.Math.Linear(this.sprite.rotation, targetRot, Math.min(1, dt * 14));
+      this.sprite.rotation += (targetRot - this.sprite.rotation) * Math.min(1, dt * 14);
       const runSquash = actor.moving ? Math.sin(this.phaseT * 18) * 0.055 : 0;
       const turnSq = this.flipBounce * 0.12;
       this.sprite.setScale(
         SPRITE_WORLD_SCALE * (1 + runSquash - turnSq),
         SPRITE_WORLD_SCALE * (1 - runSquash + turnSq * 0.6),
       );
-      this.shadow.setScale(actor.moving ? 0.92 + Math.abs(runSquash) : 1, 1);
+      const shadowK = actor.moving ? 0.92 + Math.abs(runSquash) : 1;
+      this.shadow.setScale(this.shadowSX * shadowK, this.shadowSY);
     }
 
-    if (actor.moving && actor.alive && !actor.cloaked && onFootstep) {
+    if (actor.moving && !actor.cloaked && onFootstep) {
       this.stepTimer += dt;
       if (this.stepTimer >= 0.24) {
         this.stepTimer = 0;
-        onFootstep(this.targetX, this.targetY);
+        onFootstep(this.targetX, this.targetY, isLocal);
       }
     } else {
       this.stepTimer = 0.16;
@@ -368,6 +450,7 @@ export class ActorView {
   }
 
   destroy(): void {
+    this.scene.tweens.killTweensOf(this.sprite);
     this.root.destroy(true);
   }
 }

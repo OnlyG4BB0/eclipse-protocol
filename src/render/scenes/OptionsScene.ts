@@ -9,14 +9,16 @@ import { createSciFiButton, drawSciFiPanel, UITheme } from '../ui/Theme';
 
 export class OptionsScene extends Phaser.Scene {
   private returnTo = 'MenuScene';
+  private voiceNote: string | null = null;
   private patchModal: Phaser.GameObjects.Container | null = null;
 
   constructor() {
     super('OptionsScene');
   }
 
-  create(data?: { returnTo?: string }): void {
+  create(data?: { returnTo?: string; voiceNote?: string }): void {
     this.returnTo = data?.returnTo ?? 'MenuScene';
+    this.voiceNote = data?.voiceNote ?? null;
     this.patchModal = null;
     this.buildUI();
 
@@ -105,8 +107,8 @@ export class OptionsScene extends Phaser.Scene {
         },
       },
       {
-        label: 'Microfono Prossimità (Opt-in)',
-        value: prefs.voiceEnabled ? 'ATTIVO' : 'DISATTIVO',
+        label: 'Chat Vocale di Prossimità',
+        value: prefs.voiceEnabled ? 'ATTIVA' : 'DISATTIVA',
         accent: prefs.voiceEnabled ? 0x38ef7d : UITheme.borderCrimson,
         onClick: () => {
           const p = loadPrefs();
@@ -114,7 +116,14 @@ export class OptionsScene extends Phaser.Scene {
             void ProximityVoice.enableMic().then((ok) => {
               p.voiceEnabled = ok;
               savePrefs(p);
-              this.scene.restart({ returnTo: this.returnTo });
+              this.scene.restart({
+                returnTo: this.returnTo,
+                voiceNote: ok
+                  ? undefined
+                  : window.isSecureContext
+                    ? 'Microfono negato o non disponibile: consenti l’accesso al microfono e riprova.'
+                    : 'Il microfono richiede HTTPS: apri il gioco dal link https (GitHub Pages) o dall’APK.',
+              });
             });
           } else {
             ProximityVoice.disable();
@@ -157,6 +166,19 @@ export class OptionsScene extends Phaser.Scene {
           row.onClick();
         },
       });
+    });
+
+    const voiceHint =
+      this.voiceNote ??
+      (prefs.voiceEnabled
+        ? 'Online: senti chi è vicino a te (attutito dietro i muri), tutti durante le riunioni. Usa il tasto microfono in partita per mutarti.'
+        : 'Disattivata: non trasmetti né ricevi audio. Attivala per parlare con chi ti è vicino nelle partite online.');
+    this.add.text(leftX, py + 162 + leftRows.length * 92 + 6, voiceHint, {
+      fontFamily: UITheme.fontBody,
+      fontSize: '19px',
+      color: this.voiceNote ? '#ff8fa3' : UITheme.textMuted,
+      wordWrap: { width: colW },
+      resolution: 2,
     });
 
     // —— Right Column: Performance, Mobile Controls & Seasonal Theme ——
@@ -256,10 +278,10 @@ export class OptionsScene extends Phaser.Scene {
       });
     });
 
-    // Credits & Collab Banner
+    // Credits banner
     const credBox = this.add.graphics();
     drawSciFiPanel(credBox, leftX, py + ph - 258, pw - 92, 128, UITheme.borderViolet, 0.92, 0x0e152b);
-    this.add.text(leftX + 28, py + ph - 238, `CREDITI & COLLABORAZIONI  //  ECLIPSE PROTOCOL v${APP_VERSION}`, {
+    this.add.text(leftX + 28, py + ph - 238, `CREDITI  //  ECLIPSE PROTOCOL v${APP_VERSION}`, {
       fontFamily: UITheme.fontMono,
       fontSize: '18px',
       fontStyle: '700',

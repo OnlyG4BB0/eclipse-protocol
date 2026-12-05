@@ -3,7 +3,7 @@ import { SoundEngine } from '../../audio/SoundEngine';
 import { isEclipseTeam, ROLES } from '../../content/roles';
 import type { PublicActorView } from '../../game/state';
 import type { KillStyleId, RoleId, SuitLook } from '../../types';
-import { ensureOperativeTextures } from './SpriteForge';
+import { ensureOperativeTextures, operativeAnimKey } from './SpriteForge';
 import { UITheme } from '../ui/Theme';
 
 export class CutsceneOverlay {
@@ -101,10 +101,10 @@ export class CutsceneOverlay {
       const key = ensureOperativeTextures(this.scene, act.trueLook);
       const targetY = h * 0.56;
       const sp = this.scene.add
-        .sprite(startX + idx * spacing, targetY + 90, `${key}_idle_0`)
+        .sprite(startX + idx * spacing, targetY + 90, key, 'idle_0')
         .setScale(act.id === meId ? 3.8 : 3.0)
         .setAlpha(0);
-      sp.play(eclipse && act.id === meId ? `${key}_parasite` : `${key}_wave`);
+      sp.play(operativeAnimKey(key, eclipse && act.id === meId ? 'parasite' : 'wave'));
 
       const lbl = this.scene.add
         .text(startX + idx * spacing, h * 0.69, act.name, {
@@ -163,10 +163,10 @@ export class CutsceneOverlay {
     const kKey = ensureOperativeTextures(this.scene, killerLook);
     const vKey = ensureOperativeTextures(this.scene, victimLook);
 
-    const killerSp = this.scene.add.sprite(w / 2 - 260, h / 2 + 28, `${kKey}_lunge_0`).setScale(4.4);
-    killerSp.play(`${kKey}_lunge`);
+    const killerSp = this.scene.add.sprite(w / 2 - 260, h / 2 + 28, kKey, 'lunge_0').setScale(4.4);
+    killerSp.play(operativeAnimKey(kKey, 'lunge'));
 
-    const victimSp = this.scene.add.sprite(w / 2 + 170, h / 2 + 34, `${vKey}_idle_0`).setScale(4.0).setFlipX(true);
+    const victimSp = this.scene.add.sprite(w / 2 + 170, h / 2 + 34, vKey, 'idle_0').setScale(4.0).setFlipX(true);
 
     const fxGfx = this.scene.add.graphics();
     const subtitle =
@@ -208,7 +208,7 @@ export class CutsceneOverlay {
         fxGfx.lineBetween(w / 2 - 20, h / 2, w / 2 + 210, h / 2 + 4);
 
         victimSp.setFlipX(false).setY(h / 2 + 54);
-        victimSp.play(`${vKey}_death`);
+        victimSp.play(operativeAnimKey(vKey, 'death'));
 
         for (let i = 0; i < 24; i++) {
           const ang = Math.random() * Math.PI * 2;
@@ -337,9 +337,9 @@ export class CutsceneOverlay {
 
     if (ejectedName && ejectedLook) {
       const key = ensureOperativeTextures(this.scene, ejectedLook);
-      const sp = this.scene.add.sprite(-100, h * 0.45, `${key}_idle_0`).setScale(3.6);
+      const sp = this.scene.add.sprite(-100, h * 0.45, key, 'idle_0').setScale(3.6);
       const revealParasite = confirmEjects && ejectedRole && isEclipseTeam(ejectedRole);
-      sp.play(revealParasite ? `${key}_parasite` : `${key}_idle`);
+      sp.play(operativeAnimKey(key, revealParasite ? 'parasite' : 'idle'));
       root.add(sp);
 
       this.scene.tweens.add({

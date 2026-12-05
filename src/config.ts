@@ -4,13 +4,15 @@ export const APP_TITLE = 'ECLIPSE PROTOCOL';
 export const APP_SUBTITLE = 'OPERAZIONE HELIOS // ANOMALIA COSMICA';
 export const APP_VERSION = '1.2.0';
 export const APP_CREATOR = 'Only_G4bb0';
-export const APP_COLLABORATORS: readonly { name: string; role: string }[] = [
-  { name: 'Kiri', role: 'Game designer & Co-creazione' },
-];
+export const APP_COLLABORATORS: readonly { name: string; role: string }[] = [];
 
 /** PeerJS room ID prefix — shared between Web (GitHub Pages) & Android APK for 100% cross-play! */
 export const PEER_ROOM_PREFIX = 'ECLIPSE-PROTO-V1-';
-export const PROTOCOL_VERSION = 2;
+/**
+ * Bump on ANY change that makes host and client disagree (wire format, map geometry / room / door /
+ * task ids, rules): both sides resolve the map from their own bundled MAPS. v3 = rebuilt 112x76 maps.
+ */
+export const PROTOCOL_VERSION = 3;
 
 /** Public STUN ICE servers so Android 4G/5G and Desktop Wi-Fi connect reliably in P2P. */
 export const PEER_ICE_SERVERS: RTCIceServer[] = [

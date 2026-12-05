@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
 import { isEclipseTeam, ROLES } from '../../content/roles';
 import type { PublicSnapshot } from '../../game/state';
-import { ensureOperativeTextures } from '../pixel/SpriteForge';
+import { ensureOperativeTextures, operativeAnimKey } from '../pixel/SpriteForge';
 import { createSciFiButton, drawSciFiPanel, UITheme } from './Theme';
 
 export class EndMatchOverlay {
@@ -110,8 +110,8 @@ export class EndMatchOverlay {
       const key = ensureOperativeTextures(this.scene, act.trueLook);
       const roleId = act.revealedRole ?? 'operative';
       const rDef = ROLES[roleId];
-      const sp = this.scene.add.sprite(cx, cy, `${key}_idle_0`).setScale(2.75);
-      sp.play(isEclipseTeam(roleId) ? `${key}_parasite` : winner === 'crew' ? `${key}_dance` : `${key}_idle`);
+      const sp = this.scene.add.sprite(cx, cy, key, 'idle_0').setScale(2.75);
+      sp.play(operativeAnimKey(key, isEclipseTeam(roleId) ? 'parasite' : winner === 'crew' ? 'dance' : 'idle'));
 
       const nLbl = this.scene.add
         .text(cx, cy + 72, act.name, {

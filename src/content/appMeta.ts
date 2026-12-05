@@ -17,7 +17,7 @@ export const PATCH_NOTES: readonly PatchNote[] = [
       'Nuovo Ruolo Eclissi: Entità dietro il Massacro (Overdrive 18s con velocità +32% e Ascia Plasma)',
       'Armeria a 7 livelli: 18 tute, 7 pattern corazza, 8 visori, 16 caschi, 7 collo, 7 mano, 6 zaini + Preset 1-Click',
       'Motore musicale rifatto con melodie a 16 battute, batteria synth e temi stagionali (Halloween / Inverno)',
-      'Chat vocale di prossimità WebRTC (opt-in microfono), Menu Pausa, Opzioni prestazioni/touch e crediti Only_G4bb0 & Kiri',
+      'Chat vocale di prossimità WebRTC (opt-in microfono), Menu Pausa, Opzioni prestazioni/touch e crediti Only_G4bb0',
     ],
   },
   {
@@ -46,5 +46,5 @@ export function latestPatchNotes(): PatchNote {
 
 export function creditsBlurb(): string {
   const collab = APP_COLLABORATORS.map((c) => `${c.name} (${c.role})`).join('  •  ');
-  return `Creatore: ${APP_CREATOR}   |   Collaborazione: ${collab}`;
+  return collab ? `Creatore: ${APP_CREATOR}   |   Collaborazione: ${collab}` : `Creatore: ${APP_CREATOR}`;
 }
