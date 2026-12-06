@@ -9,7 +9,7 @@ import {
   VENT_RANGE,
 } from '../../config';
 import { MAPS } from '../../content/maps';
-import { isEclipseTeam, ROLES } from '../../content/roles';
+import { abilityShortLabel, isEclipseTeam, ROLES } from '../../content/roles';
 import { TASK_TEMPLATES } from '../../content/tasks';
 import { getRoomAtWorld, tileCenter } from '../../game/collision';
 import { getMapNav } from '../../game/simulation';
@@ -18,7 +18,7 @@ import { GameSession } from '../../net/session';
 import { ProximityVoice } from '../../net/voice';
 import type { EmoteId, MapId, RoleId } from '../../types';
 import { CutsceneOverlay } from '../pixel/CutsceneOverlay';
-import { EndMatchOverlay } from '../ui/EndMatchOverlay';
+import { EMPTY_STATS, EndMatchOverlay, type MatchStats } from '../ui/EndMatchOverlay';
 import { addIcon, setIcon, type IconName } from '../ui/Icons';
 import {
   ensureMapThumbnail,
@@ -28,7 +28,7 @@ import {
 } from '../ui/MapThumbnail';
 import { MeetingOverlay } from '../ui/MeetingOverlay';
 import { computeRadialSlots, RadialActionButton } from '../ui/RadialActions';
-import { SabotageModal } from '../ui/SabotageModal';
+import { SABOTAGE_NAMES, SabotageModal } from '../ui/SabotageModal';
 import { SurveillanceModal } from '../ui/SurveillanceModal';
 import { TaskModal } from '../ui/TaskModal';
 import {
@@ -45,7 +45,7 @@ import {
   uiText,
 } from '../ui/Theme';
 import { TouchControls } from '../ui/TouchControls';
-import { isTouchDevice } from '../viewport';
+import { compactTouchMul, controlHint, focusedOverlayInput, isCompactScreen, isTouchUi, onInputModeChange } from '../viewport';
 
 type TaskRow = { ic: Phaser.GameObjects.Image; txt: Phaser.GameObjects.Text; icon: IconName };
 type RowSpec = { icon: IconName; tint: number; text: string; color: string };
@@ -57,7 +57,12 @@ const OBJ_ROW_H = 32;
 const OBJ_ROWS_TOP = 112;
 const BAR_W = 400;
 const FULLMAP_W = 1360;
+/** Smallest scale applied to a tactical-map room name squeezed into a small room. */
+const MIN_ROOM_LABEL_SCALE = 0.6;
 const FULLMAP_H = 900;
+
+/** Short Italian labels for the radial ABILITÀ button (<= 10 chars, legible at radial size). */
+export { ABILITY_SHORT_LABELS } from '../../content/roles';
 
 const ABILITY_ICONS: Partial<Record<RoleId, IconName>> = {
   wraith: 'eye',
@@ -110,6 +115,7 @@ export class MatchHUDScene extends Phaser.Scene {
   private pauseOverlay: Phaser.GameObjects.Container | null = null;
   private micBtn: Phaser.GameObjects.Container | null = null;
   private micBtnPos = { x: 0, y: 0 };
+  private utilSize = 60;
 
   // Radial action deck
   private btnUse!: RadialActionButton;
@@ -139,6 +145,16 @@ export class MatchHUDScene extends Phaser.Scene {
   private lastRoomName = '';
   private lastRoleId = '';
   private lastSabotageText = '';
+  /** Size the HUD was laid out for: Phaser emits RESIZE on every refresh, even when nothing changed. */
+  private builtSize = { w: 0, h: 0 };
+  private pendingRebuild = false;
+  private builtTouchUi = false;
+  private unsubInputMode: (() => void) | null = null;
+  private worldHiddenForMeeting = false;
+  private chatHidden = false;
+  /** Match statistics for the end screen (kept across HUD restarts; reset on a new match). */
+  private stats: MatchStats = EMPTY_STATS();
+  private countedMeetingKey = '';
 
   constructor() {
     super('MatchHUDScene');
@@ -150,7 +166,18 @@ export class MatchHUDScene extends Phaser.Scene {
     // snapshot several seconds into the match and must still see its role.
     const restarted = data?.restarted === true;
     this.revealedAtStart = restarted;
-    this.lastSeenEventId = 0;
+    // A restart (resize / control-scheme switch) must not replay the kill / meeting / ejection cutscenes
+    // still listed in recentEvents, nor recount the match stats.
+    if (!restarted) {
+      this.lastSeenEventId = 0;
+      this.stats = EMPTY_STATS();
+      this.countedMeetingKey = '';
+    }
+    this.pendingRebuild = false;
+    this.worldHiddenForMeeting = false;
+    this.chatHidden = false;
+    this.builtSize = { w: this.scale.width, h: this.scale.height };
+    this.builtTouchUi = isTouchUi();
     this.bakedMinimapId = null;
     this.lastTaskSignature = '';
     this.lastRoomName = '';
@@ -184,8 +211,15 @@ export class MatchHUDScene extends Phaser.Scene {
     }
 
     this.scale.on('resize', this.onResize, this);
+    this.unsubInputMode?.();
+    this.unsubInputMode = onInputModeChange(() => {
+      this.pendingRebuild = true;
+    });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', this.onResize, this);
+      this.unsubInputMode?.();
+      this.unsubInputMode = null;
+      this.setWorldHidden(false);
       this.taskModal.close();
       this.sabotageModal.close();
       this.surveillanceModal.close();
@@ -197,13 +231,86 @@ export class MatchHUDScene extends Phaser.Scene {
   }
 
   private onResize(): void {
-    if (this.scene.isActive('MatchHUDScene')) this.scene.restart({ restarted: true });
+    if (!this.scene.isActive('MatchHUDScene')) return;
+    const { width, height } = this.scale;
+    if (width === this.builtSize.w && height === this.builtSize.h) return;
+    this.pendingRebuild = true;
+  }
+
+  /** Any panel whose state would be lost by rebuilding the HUD. */
+  private hasOpenPanel(): boolean {
+    return (
+      this.taskModal.isOpen() ||
+      this.sabotageModal.isOpen() ||
+      this.surveillanceModal.isOpen() ||
+      this.pauseOverlay !== null ||
+      this.fullMapOverlay !== null ||
+      this.endOverlay.isOpen() ||
+      focusedOverlayInput() !== null
+    );
+  }
+
+  /** Rebuilds the HUD for a new size / control scheme once nothing the player is using would be lost. */
+  private maybeRebuild(): boolean {
+    if (!this.pendingRebuild) return false;
+    const sizeChanged = this.scale.width !== this.builtSize.w || this.scale.height !== this.builtSize.h;
+    const modeChanged = isTouchUi() !== this.builtTouchUi;
+    if (!sizeChanged && !modeChanged) {
+      this.pendingRebuild = false;
+      return false;
+    }
+    // A size change must apply even mid-modal (the layout would be off-screen); a control-scheme
+    // switch waits for the player to close what they are using.
+    if (!sizeChanged && (this.hasOpenPanel() || this.meetingOverlay.isOpen())) return false;
+    if (sizeChanged && focusedOverlayInput()) return false;
+    this.pendingRebuild = false;
+    this.scene.restart({ restarted: true });
+    return true;
+  }
+
+  /** The opaque meeting panel covers the world: stop rendering the world, lighting and particles. */
+  private setWorldHidden(hidden: boolean): void {
+    if (hidden === this.worldHiddenForMeeting) return;
+    this.worldHiddenForMeeting = hidden;
+    const match = this.scene.get('MatchScene');
+    if (match?.cameras?.main) match.cameras.main.setVisible(!hidden);
+  }
+
+  private movementKeyDown(): boolean {
+    const k = this.keys;
+    return (
+      k.W.isDown || k.A.isDown || k.S.isDown || k.D.isDown || k.UP.isDown || k.LEFT.isDown || k.DOWN.isDown || k.RIGHT.isDown
+    );
+  }
+
+  /** Counts, once per meeting, who voted out a member of the Eclissi (MVP of the crew). */
+  private trackMeetingStats(snap: PublicSnapshot): void {
+    const m = snap.meeting;
+    if (snap.phase !== 'meeting' || !m) {
+      this.countedMeetingKey = '';
+      return;
+    }
+    if (m.phase !== 'result' || this.countedMeetingKey === 'counted') return;
+    this.countedMeetingKey = 'counted';
+    if (!m.voteMap || !m.ejectedId || !m.ejectedRole || !isEclipseTeam(m.ejectedRole)) return;
+    for (const [voterId, target] of Object.entries(m.voteMap)) {
+      if (target === m.ejectedId) this.stats.correctVotesBy[voterId] = (this.stats.correctVotesBy[voterId] ?? 0) + 1;
+    }
+  }
+
+  /** True while a full-screen cutscene (role reveal, kill, meeting banner, ejection) is on screen. */
+  private cutsceneActive(): boolean {
+    return this.children.list.some(
+      (o) => o instanceof Phaser.GameObjects.Container && o.active && o.depth >= 3000 && o.depth < 3200,
+    );
   }
 
   private buildHudWidgets(): void {
     const { width: w, height: h } = this.scale;
     const prefs = loadPrefs();
-    const isTouch = isTouchDevice() || this.sys.game.device.input.touch;
+    const isTouch = isTouchUi();
+    // Phones: bigger HUD targets (the 1080p HUD is shown at ~36% there).
+    const tm = isTouch ? compactTouchMul() : 1;
 
     // —— Top-left: objectives ——
     this.objPanel = this.add.graphics().setDepth(1700);
@@ -215,7 +322,7 @@ export class MatchHUDScene extends Phaser.Scene {
       .setAngle(90)
       .setDepth(1701);
     const objHit = this.add
-      .rectangle(OBJ_X + OBJ_W / 2, OBJ_Y + 32, OBJ_W, 56, 0xffffff, 0)
+      .rectangle(OBJ_X + OBJ_W / 2, OBJ_Y + 32 + (tm > 1 ? 12 : 0), OBJ_W, Math.round(56 * tm * (tm > 1 ? 1.25 : 1)), 0xffffff, 0)
       .setInteractive({ useHandCursor: true })
       .setDepth(1703);
     objHit.on('pointerdown', () => {
@@ -225,9 +332,10 @@ export class MatchHUDScene extends Phaser.Scene {
       this.applyObjectiveLayout();
     });
 
-    uiText(this, OBJ_X + 20, OBJ_Y + 66, 'Integrità protocolli', 'caption', { size: 12 }).setDepth(1701);
-    this.taskPctTxt = uiText(this, OBJ_X + OBJ_W - 20, OBJ_Y + 66, '', 'caption', { size: 13, color: Css.success, fontStyle: '700' })
-      .setOrigin(1, 0)
+    // bottom-anchored above the bar, so the (phone-enlarged) caption never runs into it
+    uiText(this, OBJ_X + 20, OBJ_Y + 82, 'Integrità protocolli', 'caption', { size: 12 }).setOrigin(0, 1).setDepth(1701);
+    this.taskPctTxt = uiText(this, OBJ_X + OBJ_W - 20, OBJ_Y + 82, '', 'caption', { size: 13, color: Css.success, fontStyle: '700' })
+      .setOrigin(1, 1)
       .setDepth(1701);
     const barTrack = this.add.graphics().setDepth(1701);
     barTrack.fillStyle(0x050913, 1);
@@ -286,17 +394,20 @@ export class MatchHUDScene extends Phaser.Scene {
       .setDepth(1703);
     mapHit.on('pointerdown', () => this.toggleFullMap());
 
-    const utilX = mmX - 50;
+    const utilSize = Math.round(60 * tm);
+    // keep clear of the minimap card's hit area (a near-miss used to open the full map)
+    const utilX = mmX - 20 - utilSize / 2 - (tm > 1 ? 24 : 0);
     createIconButton(this, {
       x: utilX,
-      y: mmY + 30,
-      size: 60,
+      y: mmY + utilSize / 2,
+      size: utilSize,
       icon: 'pause',
       accent: Colors.primary,
       onClick: () => this.togglePause(),
     }).setDepth(1705);
 
-    this.micBtnPos = { x: utilX, y: mmY + 30 + 78 };
+    this.micBtnPos = { x: utilX, y: mmY + utilSize * 1.5 + 18 };
+    this.utilSize = utilSize;
     this.buildMicButton();
 
     // —— Bottom-centre: emote dock ——
@@ -306,37 +417,45 @@ export class MatchHUDScene extends Phaser.Scene {
       { id: 'dance', icon: 'dance', key: '3', accent: Colors.special },
       { id: 'scan', icon: 'scan', key: '4', accent: Colors.success },
     ];
-    const emSize = 58;
-    const emGap = 16;
-    const dockW = emotes.length * emSize + (emotes.length - 1) * emGap + 36;
-    const dockY = h - 58;
-    const dock = this.add.graphics().setDepth(1795);
-    drawCard(dock, w / 2 - dockW / 2, dockY - 42, dockW, 84, {
-      fill: Colors.surface0,
-      fillAlpha: 0.72,
-      stroke: Colors.line,
-      radius: 42,
-    });
-    emotes.forEach((em, idx) => {
-      createIconButton(this, {
-        x: w / 2 - dockW / 2 + 18 + emSize / 2 + idx * (emSize + emGap),
-        y: dockY,
-        size: emSize,
-        icon: em.icon,
-        accent: em.accent,
-        badge: isTouch ? undefined : em.key,
-        onClick: () => this.triggerEmote(em.id),
-      }).setDepth(1800);
-    });
-
-    if (!isTouch) {
-      uiText(this, 24, h - 22, 'WASD muovi · E usa · R segnala · M mappa · ESC pausa', 'caption', { size: 13, color: Css.textDim })
+    if (isTouch) {
+      // Touch: emote dock (keyboard players use keys 1–4, so the dock stays out of the way there).
+      const emSize = Math.round(58 * tm);
+      const emGap = Math.round(16 * tm);
+      const dockW = emotes.length * emSize + (emotes.length - 1) * emGap + 36;
+      const dockH = emSize + 26;
+      const dockY = h - dockH / 2 - 16;
+      const dock = this.add.graphics().setDepth(1795);
+      drawCard(dock, w / 2 - dockW / 2, dockY - dockH / 2, dockW, dockH, {
+        fill: Colors.surface0,
+        fillAlpha: 0.72,
+        stroke: Colors.line,
+        radius: dockH / 2,
+      });
+      emotes.forEach((em, idx) => {
+        createIconButton(this, {
+          x: w / 2 - dockW / 2 + 18 + emSize / 2 + idx * (emSize + emGap),
+          y: dockY,
+          size: emSize,
+          icon: em.icon,
+          accent: em.accent,
+          onClick: () => this.triggerEmote(em.id),
+        }).setDepth(1800);
+      });
+    } else {
+      uiText(
+        this,
+        24,
+        h - 22,
+        'WASD muovi · E usa · R segnala · M mappa · 1–4 emote · ESC pausa',
+        'caption',
+        { size: 15, color: Css.textMuted },
+      )
         .setOrigin(0, 1)
         .setDepth(1700);
     }
 
-    // —— Bottom-right: radial action deck (scales with the Touch Scale preference) ——
-    const sc = prefs.touchScale;
+    // —— Bottom-right: radial action deck (touch: Touch Scale preference; keyboard: compact, with key caps) ——
+    const sc = isTouch ? prefs.touchScale * tm : 0.9;
     const pR = Math.round(84 * sc);
     const sR = Math.round(50 * sc);
     const cx = w - Math.round(40 * sc) - pR;
@@ -378,7 +497,7 @@ export class MatchHUDScene extends Phaser.Scene {
     this.micBtn = createIconButton(this, {
       x: this.micBtnPos.x,
       y: this.micBtnPos.y,
-      size: 60,
+      size: this.utilSize,
       icon: muted ? 'micOff' : 'mic',
       accent: muted ? Colors.danger : Colors.success,
       active: true,
@@ -471,7 +590,7 @@ export class MatchHUDScene extends Phaser.Scene {
       kids.push(uiText(this, mx + 64, my + 128, 'Il tuo ruolo', 'caption', { size: 12 }));
       kids.push(uiText(this, mx + 64, my + 148, rd.name.toUpperCase(), 'h2', { size: 20, color: rd.color }));
       kids.push(
-        uiText(this, mx + 64, my + 180, rd.description, 'bodySm', {
+        uiText(this, mx + 64, my + 180, controlHint(rd.description), 'bodySm', {
           size: 17,
           color: Css.textMuted,
           wordWrap: { width: mw - 130 },
@@ -661,15 +780,31 @@ export class MatchHUDScene extends Phaser.Scene {
     this.fullMapGfx = this.add.graphics();
     const kids: Phaser.GameObjects.GameObject[] = [bg, block, panel, ic, title, closeBtn, frame, img, this.fullMapGfx];
 
+    // Room names fit inside their room: wrapped to its width (max 2 lines), then scaled down if
+    // still too big, in the upper part of the room so task / emergency dots below stay visible.
+    // Not boosted by uiFontSize (rooms do not grow on phones, so bigger text only collides).
+    const labelFont = isCompactScreen() ? 21 : 16;
+    const s = info.tileScale;
     for (const rm of map.rooms) {
-      const p = tileToThumb(info, rm.col + rm.w * 0.5 - 0.5, rm.row + rm.h * 0.5 - 0.5);
-      const lbl = uiText(this, areaX + p.x, areaY + p.y, rm.name, 'caption', {
-        size: 15,
+      const roomW = rm.w * s;
+      const roomH = rm.h * s;
+      const maxW = Math.max(28, roomW - 10);
+      const cx = areaX + info.offX + (rm.col + rm.w * 0.5) * s;
+      const top = areaY + info.offY + rm.row * s + Math.max(4, Math.min(12, roomH * 0.08));
+      const lbl = uiText(this, cx, top, rm.name, 'caption', {
         fontStyle: '700',
         color: '#e2e8f0',
         stroke: '#05070f',
         strokeThickness: 4,
-      }).setOrigin(0.5);
+        align: 'center',
+      }).setOrigin(0.5, 0);
+      lbl.setFontSize(labelFont);
+      for (const wrapW of [maxW, maxW / 0.8, maxW / MIN_ROOM_LABEL_SCALE]) {
+        lbl.setWordWrapWidth(wrapW, true);
+        if (lbl.getWrappedText(rm.name).length <= 2) break;
+      }
+      const fit = Math.min(1, maxW / Math.max(1, lbl.width), (roomH * 0.55) / Math.max(1, lbl.height));
+      lbl.setScale(Math.max(MIN_ROOM_LABEL_SCALE, fit));
       kids.push(lbl);
     }
 
@@ -789,9 +924,7 @@ export class MatchHUDScene extends Phaser.Scene {
     }
     SoundEngine.playSfx('ui_click');
     this.sabotageModal.openTriggerMenu(
-      snap.mapId,
-      snap.sabotageCooldown,
-      snap.activeSabotage?.kind ?? null,
+      snap,
       (kind) => GameSession.triggerSabotage(kind),
       (roomId) => GameSession.closeDoors(roomId),
     );
@@ -804,6 +937,7 @@ export class MatchHUDScene extends Phaser.Scene {
 
       switch (ev.kind) {
         case 'kill_cutscene':
+          this.stats.killsBy[ev.killerId] = (this.stats.killsBy[ev.killerId] ?? 0) + 1;
           this.cutscenes.showKillCutscene(ev.killerLook, ev.victimLook, ev.victimName, ev.style);
           break;
         case 'shield_broken':
@@ -824,6 +958,7 @@ export class MatchHUDScene extends Phaser.Scene {
           SoundEngine.playSfx('sabotage_fix');
           break;
         case 'ejection':
+          if (ev.ejectedName && !ev.tie) this.stats.ejections++;
           this.cutscenes.showEjection(ev.ejectedName, ev.ejectedLook, ev.ejectedRole, ev.tie, ev.confirmEjects);
           break;
       }
@@ -831,6 +966,7 @@ export class MatchHUDScene extends Phaser.Scene {
   }
 
   override update(): void {
+    if (this.maybeRebuild()) return;
     const snap = GameSession.latestSnapshot;
     if (!snap) return;
 
@@ -846,10 +982,20 @@ export class MatchHUDScene extends Phaser.Scene {
       (target) => GameSession.submitVote(target),
       (text) => GameSession.sendChat(text),
     );
+    this.trackMeetingStats(snap);
+    this.setWorldHidden(this.meetingOverlay.isOpen());
+    // The DOM chat field would draw over the ejection / result cutscene and every overlay.
+    const hideChat = snap.meeting?.phase === 'result' || this.cutsceneActive();
+    if (hideChat !== this.chatHidden) {
+      this.chatHidden = hideChat;
+      this.meetingOverlay.setChatInputHidden(hideChat);
+    }
 
     if (snap.phase === 'ended' && snap.win) {
+      this.setWorldHidden(false);
       this.endOverlay.show(
         snap,
+        this.stats,
         GameSession.isAuthority(),
         () => GameSession.returnToLobby(),
         () => {
@@ -864,9 +1010,16 @@ export class MatchHUDScene extends Phaser.Scene {
     if (this.surveillanceModal.isOpen()) {
       this.surveillanceModal.refresh(snap);
     }
+    if (this.sabotageModal.isTriggerMenuOpen()) {
+      this.sabotageModal.refresh(snap);
+    }
 
     let dx = 0;
     let dy = 0;
+    // The sabotage picker no longer freezes the Eclissi: moving closes it.
+    if (this.sabotageModal.isTriggerMenuOpen() && this.keys && this.movementKeyDown()) {
+      this.sabotageModal.close();
+    }
     const modalBlocking =
       snap.phase !== 'playing' ||
       this.pauseOverlay !== null ||
@@ -973,21 +1126,24 @@ export class MatchHUDScene extends Phaser.Scene {
       if (snap.taskProgress < 0) {
         this.taskBarFill.width = 0;
         this.taskPctTxt.setText('OFFLINE').setColor(Css.danger);
+        // Two complete instructions (one per row): where to go, then what it restores.
+        const commsRoom = map.sabotages.find((s) => s.kind === 'comms')?.roomName ?? 'Comunicazioni';
         this.setObjectiveRows([
           { icon: 'alert', tint: Colors.danger, text: 'COMMS JAMMING ATTIVO', color: Css.danger },
-          { icon: 'sabotage', tint: Colors.warning, text: 'Ripara le Comunicazioni per', color: Css.textMuted },
-          { icon: 'scan', tint: Colors.warning, text: 'ripristinare la telemetria!', color: Css.textMuted },
+          { icon: 'sabotage', tint: Colors.warning, text: `Ripara le comunicazioni: ${commsRoom}`, color: Css.textPrimary },
+          { icon: 'scan', tint: Colors.warning, text: 'Ripristina la telemetria dei task', color: Css.textMuted },
         ]);
       } else {
         const pct = Phaser.Math.Clamp(snap.taskProgress, 0, 1);
         this.taskBarFill.width = Math.round((BAR_W - 4) * pct);
         this.taskPctTxt.setText(`${Math.round(pct * 100)}%`).setColor(Css.success);
         if (isEclipseTeam(snap.myRole)) {
+          const touch = this.builtTouchUi;
           this.setObjectiveRows([
             { icon: 'kill', tint: Colors.danger, text: 'OBIETTIVO ECLISSI', color: Css.danger },
-            { icon: 'sabotage', tint: Colors.danger, text: 'Sabota i sistemi [V]', color: Css.textPrimary },
-            { icon: 'vent', tint: Colors.special, text: 'Usa i condotti [F/C]', color: Css.textPrimary },
-            { icon: 'kill', tint: Colors.danger, text: 'Assimila l’equipaggio [Q]', color: Css.textPrimary },
+            { icon: 'sabotage', tint: Colors.danger, text: `Sabota i sistemi ${touch ? '· SABOTA' : '[V]'}`, color: Css.textPrimary },
+            { icon: 'vent', tint: Colors.special, text: `Usa i condotti ${touch ? '· CONDOTTO' : '[F/C]'}`, color: Css.textPrimary },
+            { icon: 'kill', tint: Colors.danger, text: `Assimila l’equipaggio ${touch ? '· ASSIMILA' : '[Q]'}`, color: Css.textPrimary },
           ]);
         } else if (snap.myRole === 'anomaly') {
           this.setObjectiveRows([
@@ -1018,7 +1174,9 @@ export class MatchHUDScene extends Phaser.Scene {
       const timerPart =
         snap.activeSabotage.kind === 'meltdown' ? ` — ${Math.ceil(snap.activeSabotage.timerSec)}s!` : '';
       this.updateSabotageBanner(
-        `ALLERTA: ${sStation?.label.toUpperCase() ?? snap.activeSabotage.kind.toUpperCase()} (${sStation?.roomName})${timerPart}`,
+        sStation
+          ? `ALLERTA: ${sStation.label.toUpperCase()} (${sStation.roomName})${timerPart}`
+          : `ALLERTA: ${SABOTAGE_NAMES[snap.activeSabotage.kind]}${timerPart}`,
       );
     } else {
       this.updateSabotageBanner('');
@@ -1116,20 +1274,25 @@ export class MatchHUDScene extends Phaser.Scene {
         snap.myAbilityCooldown,
         snap.myRole === 'slaughter' ? Colors.special : Colors.warning,
         // Mutaforma: first [X] copies a genome (silently), the next one transforms.
-        snap.myRole === 'mimic' && !snap.myMimicReadyName ? 'COPIA' : (roleDef.abilityLabel ?? 'ABILITÀ').split(' ')[0],
+        snap.myRole === 'mimic' && !snap.myMimicReadyName
+          ? 'COPIA'
+          : abilityShortLabel(snap.myRole),
         ABILITY_ICONS[snap.myRole] ?? 'ability',
       );
     }
 
     // Radial layout: priority order, re-laid out only when the visible set changes.
+    // Ghosts keep only USA (tasks) and, for the Eclipse team, SABOTA: kill / report / vent / ability
+    // can never fire for them, so they are hidden instead of sitting there greyed out.
+    const living = me.alive;
     const visible: RadialActionButton[] = [];
-    if (eclipse && !inVent) visible.push(this.btnKill);
-    if (!inVent) visible.push(this.btnReport);
-    if (canVentRole) visible.push(this.btnVent);
-    if (canVentRole && inVent) visible.push(this.btnVentCycle);
-    if (hasActiveAbility) visible.push(this.btnAbility);
+    if (living && eclipse && !inVent) visible.push(this.btnKill);
+    if (living && !inVent) visible.push(this.btnReport);
+    if (living && canVentRole) visible.push(this.btnVent);
+    if (living && canVentRole && inVent) visible.push(this.btnVentCycle);
+    if (living && hasActiveAbility) visible.push(this.btnAbility);
     if (eclipse) visible.push(this.btnSabotage);
-    const radialSig = `${eclipse ? 1 : 0}${inVent ? 1 : 0}${canVentRole ? 1 : 0}${hasActiveAbility ? 1 : 0}`;
+    const radialSig = `${living ? 1 : 0}${eclipse ? 1 : 0}${inVent ? 1 : 0}${canVentRole ? 1 : 0}${hasActiveAbility ? 1 : 0}`;
     if (radialSig !== this.lastRadialSig) {
       this.lastRadialSig = radialSig;
       this.layoutRadial(visible);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, KILL_RANGE, TILE_SIZE } from '../src/config';
 import { MAP_LIST, MAPS } from '../src/content/maps';
 import type { MapDef } from '../src/content/maps/types';
@@ -11,7 +11,7 @@ import {
   suitFamilyOf,
 } from '../src/game/botAi';
 import { buildNavGrid, hasLineOfSight, isTileWalkable, tileCenter, worldToTile, type NavGrid } from '../src/game/collision';
-import { createMatchState } from '../src/game/setup';
+import { createMatchState, ROLE_REVEAL_SEC } from '../src/game/setup';
 import { appendChat, getMapNav, stepMatch, tryKill, tryRoleAbility, tryVentAction } from '../src/game/simulation';
 import type { LobbySlot, MatchState, PlayerInputCmd, PlayerState } from '../src/game/state';
 import { startMeeting } from '../src/game/voting';
@@ -45,6 +45,8 @@ function makeState(spec: readonly boolean[], roles: readonly RoleId[], extra: Pa
     p.abilityCooldown = 30;
   });
   state.sabotageCooldown = 999;
+  // Scenario tests play mid-match: past the role reveal and the opening no-hunt window.
+  state.elapsedSec = 60;
   return state;
 }
 
@@ -450,6 +452,65 @@ describe('Bot meetings & votes — coerenza', () => {
     expect(state.meeting!.votes[eclBot.id]).toBe(ally.id);
   });
 
+  it('a chat accusation of "Operativo 2" never also lands on "Operativo"', () => {
+    const state = makeState([false, true, true, true], ['operative', 'operative', 'operative', 'assimilator']);
+    const [human, listener, plain, two] = state.players as [PlayerState, PlayerState, PlayerState, PlayerState];
+    plain.name = 'Operativo';
+    two.name = 'Operativo 2';
+    const director = new BotDirector(5);
+    const inputs = new Map<string, PlayerInputCmd>();
+    director.update(state, inputs, 0.05);
+    startMeeting(state, human.id, 'emergency', null);
+    director.update(state, inputs, 0.05);
+    appendChat(state, human.id, 'Operativo 2 è sospetto, votatelo');
+    director.update(state, inputs, 0.05);
+    const sus = director.getSuspicion(state, listener.id);
+    expect(sus[two.id]).toBeGreaterThan(0);
+    expect(sus[plain.id] ?? 0).toBe(0);
+  });
+
+  it('a crewmate several bots saw next to the victim right before the death is voted out', () => {
+    // p0 human Parasite, p1 human victim, p2..p5 crew bots, p6 human crewmate who reports from afar.
+    const state = makeState(
+      [false, false, true, true, true, true, false],
+      ['assimilator', 'operative', 'operative', 'operative', 'medic', 'operative', 'operative'],
+    );
+    const [killer, victim, b2, b3, b4, b5, reporter] = state.players as [
+      PlayerState, PlayerState, PlayerState, PlayerState, PlayerState, PlayerState, PlayerState,
+    ];
+    const bots = [b2, b3, b4, b5];
+    const map = MAPS.helios;
+    const sp = tileCenter(map.spawn[0], map.spawn[1]);
+    // Everybody starts around the spawn: the Parasite walks right next to the victim in plain view.
+    place(victim, sp.x + 6, sp.y);
+    place(killer, sp.x + 6 + TILE_SIZE * 0.6, sp.y);
+    bots.forEach((b, i) => place(b, sp.x - TILE_SIZE * (1 + i), sp.y + TILE_SIZE * (i % 2 === 0 ? 1 : -1)));
+    const director = new BotDirector(21);
+    const inputs = new Map<string, PlayerInputCmd>();
+    runTicks(director, state, inputs, 20 * 3, () => false);
+
+    // Then the pair slips away to the farthest station, out of everyone's sight, and the kill happens there.
+    const far = [...map.tasks]
+      .map((t) => tileCenter(t.col, t.row))
+      .sort((a, c) => Math.hypot(c.x - sp.x, c.y - sp.y) - Math.hypot(a.x - sp.x, a.y - sp.y))[0]!;
+    place(victim, far.x, far.y);
+    place(killer, far.x + 8, far.y);
+    for (let i = 0; i < 20 * 4; i++) {
+      director.update(state, inputs, 0.05);
+      stepMatch(state, inputs, 0.05);
+    }
+    killer.killCooldown = 0;
+    expect(tryKill(state, killer.id, victim.id)).toBe(true);
+    place(killer, sp.x + TILE_SIZE * 2, sp.y + TILE_SIZE * 2);
+    director.update(state, inputs, 0.05);
+    place(reporter, far.x + 20, far.y);
+    startMeeting(state, reporter.id, 'body', victim.name);
+    runTicks(director, state, inputs, 20 * 40, () => state.phase !== 'meeting');
+    const ejection = state.events.find((e) => e.kind === 'ejection');
+    expect(ejection && ejection.kind === 'ejection' ? ejection.ejectedName : null).toBe(killer.name);
+    expect(killer.alive).toBe(false);
+  });
+
   it('an Ingegnere’s claim is remembered: a vent sighting is not re-accused at the next meeting', () => {
     const map = MAPS.helios;
     const nav = getMapNav(map.id);
@@ -638,6 +699,56 @@ describe('Parasite bots — caccia, testimoni e trappole', () => {
     expect(state.doorCooldowns[f.roomId]).toBeGreaterThan(0);
     expect(t).toBeGreaterThan(0);
   });
+});
+
+describe('Bot pacing — ritmo della partita', () => {
+  function seeded(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  for (const m of MAP_LIST) {
+    it(`${m.name}: bot-only match — still during the role reveal, no early kills, tasks well short of done at 60 s`, () => {
+      vi.spyOn(Math, 'random').mockImplementation(seeded(9000 + m.id.length));
+      const state = createMatchState(slots(new Array(8).fill(true)), { ...DEFAULT_SETTINGS, mapId: m.id });
+      const start = new Map(state.players.map((p) => [p.id, { x: p.x, y: p.y }]));
+      const director = new BotDirector(4242);
+      const inputs = new Map<string, PlayerInputCmd>();
+      let firstKillAt = Infinity;
+      let movedDuringReveal = false;
+      const seen = new Set<number>();
+      while (state.elapsedSec < 60 && state.phase !== 'ended') {
+        director.update(state, inputs, 0.05);
+        stepMatch(state, inputs, 0.05);
+        if (state.elapsedSec < ROLE_REVEAL_SEC - 0.1) {
+          for (const p of state.players) {
+            const s0 = start.get(p.id)!;
+            if (Math.hypot(p.x - s0.x, p.y - s0.y) > 1) movedDuringReveal = true;
+          }
+          expect(state.taskProgress).toBe(0);
+        }
+        for (const e of state.events) {
+          if (seen.has(e.id)) continue;
+          seen.add(e.id);
+          if (e.kind === 'kill_cutscene') firstKillAt = Math.min(firstKillAt, state.elapsedSec);
+        }
+      }
+      expect(movedDuringReveal, 'bots wait at spawn during the role reveal').toBe(false);
+      // At least ~20 s of real play (and the full opening cooldown) before the first kill.
+      expect(firstKillAt).toBeGreaterThanOrEqual(ROLE_REVEAL_SEC + 20);
+      expect(state.taskProgress, `${m.id} task progress at 60 s`).toBeLessThan(0.4);
+      expect(state.taskProgress, `${m.id} crew still works`).toBeGreaterThan(0.03);
+    });
+  }
 });
 
 describe('Full bot match smoke test', () => {

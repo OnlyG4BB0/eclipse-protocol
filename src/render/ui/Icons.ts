@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { addStaticCanvasTexture } from '../canvasTexture';
 
 /**
  * Crisp vector icon set for ECLIPSE PROTOCOL.
@@ -340,7 +341,7 @@ export function ensureIcon(scene: Phaser.Scene, name: IconName, size: number): s
   }
   ctx.globalCompositeOperation = 'source-over';
 
-  const tex = scene.textures.addCanvas(key, canvas);
+  const tex = addStaticCanvasTexture(scene, key, canvas);
   tex?.setFilter(Phaser.Textures.FilterMode.LINEAR);
   return key;
 }

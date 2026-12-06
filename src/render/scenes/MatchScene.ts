@@ -1,19 +1,16 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
-import {
-  BASE_CREW_VISION,
-  BASE_ECLIPSE_VISION,
-  BLACKOUT_VISION_MUL,
-} from '../../config';
+import { BASE_ECLIPSE_VISION, crewVisionRadius, TRACKER_PULSE_RANGE } from '../../config';
 import { MAPS } from '../../content/maps';
 import { isEclipseTeam } from '../../content/roles';
 import { getSurfaceAtWorld, hasLineOfSight } from '../../game/collision';
 import type { PublicActorView, PublicSnapshot } from '../../game/state';
 import { GameSession } from '../../net/session';
 import { ParticlePool } from '../fx/ParticlePool';
+import { matchCameraZoom } from '../viewport';
 import { ensureOperativeTextures, operativeAnimKey } from '../pixel/SpriteForge';
 import { UITheme } from '../ui/Theme';
-import { ActorView } from '../world/ActorView';
+import { ActorView, type LabelBox } from '../world/ActorView';
 import { Lighting2D } from '../world/Lighting2D';
 import { depthForBase } from '../world/Draw3D';
 import { buildWorld, updateWorldDoors, type BuiltWorld } from '../world/WorldRenderer';
@@ -32,6 +29,10 @@ type MarkerEntry = { id: string; obj: Toggleable };
 type VentEntry = { id: string; img: Phaser.GameObjects.Image };
 
 const PARTICLE_CAPACITY = 384;
+/** World px visible vertically; zoom = clamp(viewport height / CAMERA_VIEW_H, MIN, MAX). */
+const CAMERA_VIEW_H = 600;
+const CAMERA_ZOOM_MIN = 1.5;
+const CAMERA_ZOOM_MAX = 2.0;
 /** Bodies lie flat: sort them ~12px north of their feet so anyone standing on them draws on top,
  * while props / wall faces that are really behind them stay behind. */
 const CORPSE_DEPTH_BIAS = 1.2;
@@ -58,6 +59,9 @@ export class MatchScene extends Phaser.Scene {
   private lighting: Lighting2D | null = null;
   private fx: ParticlePool | null = null;
   private actorViews = new Map<string, ActorView>();
+  /** Scratch for the nameplate declutter pass (reused every frame). */
+  private labelViews: ActorView[] = [];
+  private labelBoxes: LabelBox[] = [];
   private corpseViews = new Map<string, CorpseView>();
   private trackerGfx: Phaser.GameObjects.Graphics | null = null;
   private trackerDrawn = false;
@@ -91,6 +95,11 @@ export class MatchScene extends Phaser.Scene {
     this.closedSet = new Set<string>();
     this.lastVfxEventId = 0;
     this.trackerDrawn = false;
+    // The scene instance is reused across matches: reset per-match clocks and the music state so
+    // the first frame of a new match always picks its track again.
+    this.currentMusicState = '';
+    this.animClock = 0;
+    this.frameStamp = 0;
 
     const map = MAPS[snap.mapId];
     this.world = buildWorld(this, map);
@@ -107,10 +116,13 @@ export class MatchScene extends Phaser.Scene {
     this.world.ventSprites.forEach((img, id) => this.ventList.push({ id, img }));
 
     this.cameras.main.setBounds(-260, -220, this.world.worldW + 520, this.world.worldH + 440);
-    // Crisp Full HD 1080p world magnification for our 2.5D Pixel Art!
-    this.cameras.main.setZoom(2.15);
+    this.applyCameraZoom();
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.applyCameraZoom, this);
 
-    this.scene.launch('MatchHUDScene');
+    // Always pass explicit data: Phaser only replaces settings.data when the argument is truthy, so a
+    // bare launch would inherit the { restarted: true } of the previous match's last HUD rebuild
+    // (skipping the role reveal, dropping early events and carrying stats over).
+    this.scene.launch('MatchHUDScene', { restarted: false });
 
     this.unsubReturn = GameSession.onReturnLobby(() => {
       this.scene.stop('MatchHUDScene');
@@ -118,6 +130,7 @@ export class MatchScene extends Phaser.Scene {
     });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.applyCameraZoom, this);
       this.unsubReturn?.();
       this.scene.stop('MatchHUDScene');
       for (const av of this.actorViews.values()) av.destroy();
@@ -136,6 +149,63 @@ export class MatchScene extends Phaser.Scene {
       this.sabotageMarkerList = [];
       this.ventList = [];
     });
+  }
+
+  /**
+   * World framing derived from the viewport height so every resolution shows about
+   * CAMERA_VIEW_H world px vertically (1080p -> zoom 1.8 -> ~1070x600 world px at 16:9; phones
+   * ~2.16 -> ~500 px): on the 112x76 maps that is a good chunk of a room plus the corridor around you.
+   */
+  /**
+   * Nameplates of operatives standing close together would draw over each other: the local
+   * player's label stays put, then the others (nearest to the camera first) each take the lowest
+   * free slot of up to 5 label-heights above their actor. O(n²) on ≤ 15 visible labels.
+   */
+  private declutterLabels(myView: ActorView | undefined, dt: number): void {
+    const views = this.labelViews;
+    views.length = 0;
+    for (const v of this.actorViews.values()) if (v !== myView) views.push(v);
+    views.sort((a, b) => b.root.y - a.root.y);
+    if (myView) views.unshift(myView);
+
+    const boxes = this.labelBoxes;
+    let placed = 0;
+    for (const v of views) {
+      const box = boxes[placed] ?? (boxes[placed] = { x: 0, top: 0, bottom: 0, halfW: 0 });
+      if (!v.labelBox(box)) continue;
+      const step = box.bottom - box.top + 2;
+      let off = 0;
+      if (v !== myView) {
+        for (let k = 0; k < 6; k++) {
+          off = -k * step;
+          let hit = false;
+          for (let j = 0; j < placed; j++) {
+            const o = boxes[j]!;
+            if (
+              Math.abs(o.x - box.x) < o.halfW + box.halfW + 2 &&
+              box.top + off < o.bottom &&
+              box.bottom + off > o.top
+            ) {
+              hit = true;
+              break;
+            }
+          }
+          if (!hit) break;
+        }
+      }
+      box.top += off;
+      box.bottom += off;
+      placed++;
+      v.setLabelOffset(off, dt);
+    }
+  }
+
+  private applyCameraZoom(): void {
+    const cam = this.cameras.main;
+    const h = cam.height || this.scale.height;
+    // Phones get the shared +20% readability boost (operatives stay big enough to read on a 6" screen).
+    const zoom = matchCameraZoom(Phaser.Math.Clamp(h / CAMERA_VIEW_H, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX));
+    if (Math.abs(cam.zoom - zoom) > 1e-3) cam.setZoom(zoom);
   }
 
   private spawnStepParticle(x: number, y: number, isLocal: boolean): void {
@@ -286,9 +356,7 @@ export class MatchScene extends Phaser.Scene {
     const iAmGhost = !me.alive || snap.phase === 'ended';
     const visionRadius = iAmEclipse
       ? BASE_ECLIPSE_VISION * GameSession.settings.eclipseVisionMul
-      : BASE_CREW_VISION *
-        GameSession.settings.crewVisionMul *
-        (sabKind === 'blackout' ? BLACKOUT_VISION_MUL : 1);
+      : crewVisionRadius(GameSession.settings.crewVisionMul, sabKind === 'blackout');
 
     // World-space ability VFX shockwaves. They render above the fog of war, so a burst is only shown
     // when this player could actually see where it happened (own ability, ghosts, or in vision + LOS):
@@ -353,6 +421,7 @@ export class MatchScene extends Phaser.Scene {
     }
 
     const myView = this.actorViews.get(snap.meId);
+    this.declutterLabels(myView, dt);
     if (myView) {
       const cam = this.cameras.main;
       const k = Math.min(1, dt * 11);
@@ -422,7 +491,7 @@ export class MatchScene extends Phaser.Scene {
           if (!act.alive || act.id === snap.meId) continue;
           const dx = act.x - me.x;
           const dy = act.y - me.y;
-          if (dx * dx + dy * dy <= 440 * 440) {
+          if (dx * dx + dy * dy <= TRACKER_PULSE_RANGE * TRACKER_PULSE_RANGE) {
             tracker.lineStyle(2.2, 0xffb703, 0.88);
             tracker.strokeCircle(act.x, act.y - 16, pulse);
             tracker.fillStyle(0xffb703, 0.65);

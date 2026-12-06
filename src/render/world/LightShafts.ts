@@ -4,6 +4,7 @@ import type { NavGrid } from '../../game/collision';
 import type { QualityPreset } from '../../types';
 import type { ParticlePool } from '../fx/ParticlePool';
 import { T, makeCanvas, shade } from './Draw3D';
+import { addStaticCanvasTexture } from '../canvasTexture';
 
 /** Volumetric light shafts sit above every actor but below Lighting2D glows (320) and fog (450). */
 export const SHAFT_DEPTH = 296;
@@ -130,7 +131,7 @@ export function ensureShaftTexture(scene: Phaser.Scene): void {
     ctx.lineTo(W / 2 + s * (W / 2 - 4), H);
     ctx.stroke();
   }
-  const tex = scene.textures.addCanvas(SHAFT_TEXTURE, canvas);
+  const tex = addStaticCanvasTexture(scene, SHAFT_TEXTURE, canvas);
   tex?.setFilter(Phaser.Textures.FilterMode.LINEAR);
 }
 

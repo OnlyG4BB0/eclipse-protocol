@@ -2,6 +2,11 @@ import Phaser from 'phaser';
 import { addIcon, setIcon, type IconName } from './Icons';
 import { Colors, Css, mixColor, TEXT_RES, UITheme } from './Theme';
 
+/** Radial button labels never render smaller than this (game px). */
+export const RADIAL_LABEL_MIN_PX = 12;
+/** Longest label that fits a secondary radial button at the minimum size. */
+export { RADIAL_LABEL_MAX_CHARS } from '../../content/roles';
+
 export type RadialButtonOptions = {
   radius: number;
   icon: IconName;
@@ -51,9 +56,12 @@ export class RadialActionButton {
     this.label = scene.add
       .text(0, r * (primary ? 0.52 : 0.55), opts.label, {
         fontFamily: UITheme.fontDisplay,
-        fontSize: `${Math.max(11, Math.round(r * (primary ? 0.2 : 0.24)))}px`,
+        fontSize: `${Math.max(RADIAL_LABEL_MIN_PX, Math.round(r * (primary ? 0.2 : 0.24)))}px`,
         fontStyle: '800',
         color: Css.textPrimary,
+        // Dark outline: the label stays readable over the cooldown pie and the glass body.
+        stroke: '#05070f',
+        strokeThickness: 3,
         resolution: TEXT_RES,
       })
       .setOrigin(0.5)
@@ -118,7 +126,10 @@ export class RadialActionButton {
 
   private fitLabel(): void {
     const maxW = this.opts.radius * (this.opts.primary ? 1.3 : 1.55);
-    this.label.setScale(this.label.width > maxW ? maxW / this.label.width : 1);
+    const fit = this.label.width > maxW ? maxW / this.label.width : 1;
+    // Never shrink below a legible size: labels are kept short (<= RADIAL_LABEL_MAX_CHARS) instead.
+    const basePx = parseFloat(String(this.label.style.fontSize)) || 12;
+    this.label.setScale(Math.min(1, Math.max(RADIAL_LABEL_MIN_PX / basePx, fit)));
   }
 
   setPosition(x: number, y: number): void {
@@ -157,8 +168,9 @@ export class RadialActionButton {
       const onCd = cdInt > 0;
       this.icon.setTint(enabled && !onCd ? 0xffffff : onCd ? mixColor(accent, 0xffffff, 0.4) : Colors.textDim);
       this.icon.setAlpha(onCd ? 0.22 : enabled ? 1 : 0.7);
-      this.label.setColor(enabled && !onCd ? Css.textPrimary : Css.textDim);
-      this.label.setAlpha(onCd ? 0.35 : 1);
+      // While cooling down the label stays readable (which button is which), only the icon dims.
+      this.label.setColor(enabled && !onCd ? Css.textPrimary : onCd ? Css.textMuted : Css.textDim);
+      this.label.setAlpha(onCd ? 0.8 : 1);
       this.root.setAlpha(enabled || onCd ? 1 : 0.78);
 
       const nowReady = enabled && !onCd;

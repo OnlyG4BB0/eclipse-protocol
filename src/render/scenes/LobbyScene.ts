@@ -3,6 +3,7 @@ import { SoundEngine } from '../../audio/SoundEngine';
 import { MAP_LIST, MAPS } from '../../content/maps';
 import type { MapDef } from '../../content/maps/types';
 import { ROLES, TOGGLEABLE_ROLES } from '../../content/roles';
+import { tasksPerPlayerFor } from '../../game/setup';
 import { GameSession } from '../../net/session';
 import type { MapId, MatchSettings } from '../../types';
 import { addIcon, type IconName } from '../ui/Icons';
@@ -24,6 +25,7 @@ import {
   uiText,
   UITheme,
 } from '../ui/Theme';
+import { bindSceneRelayout, isCompactScreen } from '../viewport';
 
 type RightTab = 'map' | 'rules' | 'roles';
 
@@ -40,6 +42,39 @@ function cycle<T>(seq: readonly T[], cur: T, dir: 1 | -1, fallback: T): T {
   const idx = seq.indexOf(cur);
   if (idx < 0) return fallback;
   return seq[(idx + dir + seq.length) % seq.length] ?? fallback;
+}
+
+/**
+ * Tasks each operative really gets: the lobby value scaled by map size (tasksPerPlayerFor), shown as
+ * a range for the random map when the maps disagree.
+ */
+function effectiveTaskLabel(s: MatchSettings): string {
+  const maps = s.mapId === 'random' ? MAP_LIST : [MAPS[s.mapId]];
+  const counts = maps.map((m) => tasksPerPlayerFor(s, m));
+  const lo = Math.min(...counts);
+  const hi = Math.max(...counts);
+  return lo === hi ? `${lo}` : `${lo}-${hi}`;
+}
+
+/**
+ * Phaser's maxLines silently drops the extra lines: when the wrapped text was cut, trim the last
+ * visible line word by word until it fits with a trailing '…'.
+ */
+function ellipsizeWrapped(txt: Phaser.GameObjects.Text, full: string): void {
+  const maxLines = txt.style.maxLines;
+  if (!maxLines || maxLines <= 0) return;
+  const lines = txt.getWrappedText(full);
+  if (lines.length <= maxLines) return;
+  const kept = lines.slice(0, maxLines);
+  let last = kept[maxLines - 1]!.trimEnd();
+  for (;;) {
+    const candidate = [...kept.slice(0, -1), `${last.replace(/[\s,.;:(—-]+$/u, '')}…`].join(' ');
+    if (txt.getWrappedText(candidate).length <= maxLines || !last.includes(' ')) {
+      txt.setText(candidate);
+      return;
+    }
+    last = last.slice(0, last.lastIndexOf(' '));
+  }
 }
 
 export class LobbyScene extends Phaser.Scene {
@@ -81,11 +116,10 @@ export class LobbyScene extends Phaser.Scene {
       this.scene.start('MatchScene');
     });
 
-    this.scale.on('resize', this.onResize, this);
+    bindSceneRelayout(this, () => this.onResize());
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.unsubSession?.();
       this.unsubStart?.();
-      this.scale.off('resize', this.onResize, this);
     });
   }
 
@@ -171,9 +205,12 @@ export class LobbyScene extends Phaser.Scene {
         icon: 'copy',
         accent: Colors.warning,
         onClick: () => {
-          void navigator.clipboard?.writeText(GameSession.roomCode);
           SoundEngine.playSfx('ui_click');
-          this.showToast(`Codice ${GameSession.roomCode} copiato!`);
+          const code = GameSession.roomCode;
+          void GameSession.copyText(code).then((ok) => {
+            if (!this.sys.isActive()) return;
+            this.showToast(ok ? `Codice ${code} copiato!` : `Copia non riuscita: annota il codice ${code}`);
+          });
         },
       });
       createIconButton(this, {
@@ -183,9 +220,13 @@ export class LobbyScene extends Phaser.Scene {
         icon: 'link',
         accent: Colors.special,
         onClick: () => {
-          void navigator.clipboard?.writeText(GameSession.getShareableUrl());
           SoundEngine.playSfx('ui_click');
-          this.showToast('Link diretto copiato negli appunti!');
+          void GameSession.copyText(GameSession.getShareableUrl()).then((ok) => {
+            if (!this.sys.isActive()) return;
+            this.showToast(
+              ok ? 'Link diretto copiato negli appunti!' : `Copia non riuscita: annota il codice ${GameSession.roomCode}`,
+            );
+          });
         },
       });
       uiText(this, capX + capW / 2, capY + 78, 'Copia codice · Copia link invito', 'caption', { size: 12 }).setOrigin(0.5, 0);
@@ -223,9 +264,10 @@ export class LobbyScene extends Phaser.Scene {
     const s = GameSession.settings;
 
     // —— Roster ——
-    dc.add(uiText(this, leftX, 132, 'Squadra operativa', 'label', { color: Css.primary }));
+    const rosterLbl = uiText(this, leftX, 132, 'Squadra operativa', 'label', { color: Css.primary });
+    dc.add(rosterLbl);
     dc.add(
-      createChip(this, leftX + 280, 141, `${GameSession.slots.length} / ${s.maxPlayers}`, {
+      createChip(this, Math.max(leftX + 280, leftX + rosterLbl.width + 16), 141, `${GameSession.slots.length} / ${s.maxPlayers}`, {
         accent: Colors.primary,
         icon: 'users',
         size: 13,
@@ -343,14 +385,17 @@ export class LobbyScene extends Phaser.Scene {
       { label: `${s.eclipseCount} Eclissi`, icon: 'kill', accent: Colors.danger },
       { label: `${s.botCount} Bot`, icon: 'bot', accent: Colors.textMuted },
       { label: `Ricarica ${s.killCooldownSec}s`, icon: 'clock', accent: Colors.warning },
-      { label: `${s.tasksPerPlayer} Task`, icon: 'task', accent: Colors.success },
+      { label: `${effectiveTaskLabel(s)} Task`, icon: 'task', accent: Colors.success },
       { label: s.specialRoles ? 'Ruoli attivi' : 'Classico', icon: 'ability', accent: Colors.special },
     ];
+    const chips = summary.map((it) => createChip(this, 0, summaryY, it.label, { accent: it.accent, icon: it.icon, size: 13 }));
+    const chipsW = chips.reduce((sum, c) => sum + c.width, 0) + Space.xs * (chips.length - 1);
+    const chipK = Math.min(1, rightW / chipsW); // the enlarged phone font must not run past the panel
     let chipX = rightX;
-    for (const it of summary) {
-      const chip = createChip(this, chipX, summaryY, it.label, { accent: it.accent, icon: it.icon, size: 13 });
+    for (const chip of chips) {
+      chip.setScale(chipK).setX(chipX);
       dc.add(chip);
-      chipX += chip.width + Space.xs;
+      chipX += (chip.width + Space.xs) * chipK;
     }
 
     if (isAuth) {
@@ -419,6 +464,8 @@ export class LobbyScene extends Phaser.Scene {
     const cardW = (w - gap * (choices.length - 1)) / choices.length;
     const thumbH = Math.round(cardW * 0.68);
     const cardH = thumbH + 44;
+    // All tile names share one scale (the longest name decides), so they never mix sizes.
+    const tileLabels: Phaser.GameObjects.Text[] = [];
 
     choices.forEach((ch, i) => {
       const cx = x + i * (cardW + gap);
@@ -452,7 +499,7 @@ export class LobbyScene extends Phaser.Scene {
         size: 14,
         color: selected ? Css.textPrimary : Css.textMuted,
       }).setOrigin(0.5);
-      if (lbl.width > cardW - 12) lbl.setScale((cardW - 12) / lbl.width);
+      tileLabels.push(lbl);
       dc.add(lbl);
       if (selected) {
         dc.add(this.add.circle(cx + cardW - 16, cy + 16, 11, accent, 1));
@@ -473,6 +520,9 @@ export class LobbyScene extends Phaser.Scene {
       }
     });
 
+    const tileK = Math.min(1, ...tileLabels.map((l) => (cardW - 12) / Math.max(1, l.width)));
+    for (const l of tileLabels) l.setScale(tileK);
+
     // —— Selected map detail ——
     const dy = y + 30 + cardH + Space.lg;
     const dh = this.panel.h - 176 - dy;
@@ -490,8 +540,19 @@ export class LobbyScene extends Phaser.Scene {
       dc.add(image);
       const ix = x + previewW + 40;
       const iw = w - previewW - 56;
-      dc.add(uiText(this, ix, dy + 22, map.name, 'h2', { size: 21, wordWrap: { width: iw } }));
-      dc.add(uiText(this, ix, dy + 58, map.subtitle, 'bodySm', { color: Css.textMuted, size: 18, wordWrap: { width: iw } }));
+      // Flow layout: the phone font makes the title / subtitle wrap, so each block starts below the last.
+      const compact = isCompactScreen();
+      let fy = dy + 22;
+      const titleTxt = uiText(this, ix, fy, map.name, 'h2', { size: 21, wordWrap: { width: iw } });
+      fy += titleTxt.height + 4;
+      const subTxt = uiText(this, ix, fy, map.subtitle, 'bodySm', {
+        color: Css.textMuted,
+        size: 18,
+        wordWrap: { width: iw },
+        maxLines: compact ? 2 : 3,
+      });
+      fy += subTxt.height + 12;
+      dc.add([titleTxt, subTxt]);
       const stats: { icon: IconName; label: string; value: string; accent: number }[] = [
         { icon: 'door', label: 'Stanze', value: `${map.rooms.length}`, accent: Colors.primary },
         { icon: 'task', label: 'Task', value: `${map.tasks.length}`, accent: Colors.success },
@@ -499,25 +560,42 @@ export class LobbyScene extends Phaser.Scene {
         { icon: 'camera', label: 'Telecamere', value: `${map.cameras.length}`, accent: Colors.warning },
       ];
       const statW = (iw - Space.xs) / 2;
+      const tileH = compact ? 80 : 56;
+      // Stat labels share one scale, so 'Telecamere' is never smaller than 'Stanze'.
+      const statLabels: { lbl: Phaser.GameObjects.Text; maxW: number }[] = [];
       stats.forEach((st, i) => {
         const sx = ix + (i % 2) * (statW + Space.xs);
-        const sy = dy + 120 + Math.floor(i / 2) * 64;
+        const sy = fy + Math.floor(i / 2) * (tileH + 8);
         const sg = this.add.graphics();
-        drawCard(sg, sx, sy, statW, 56, { fill: Colors.surface1, stroke: Colors.line, radius: 10 });
+        drawCard(sg, sx, sy, statW, tileH, { fill: Colors.surface1, stroke: Colors.line, radius: 10 });
         dc.add(sg);
-        dc.add(addIcon(this, sx + 26, sy + 28, st.icon, 22, st.accent));
-        dc.add(uiText(this, sx + 48, sy + 28, st.value, 'number', { size: 22 }).setOrigin(0, 0.5));
-        dc.add(uiText(this, sx + statW - 12, sy + 28, st.label, 'caption', { size: 12 }).setOrigin(1, 0.5));
+        dc.add(addIcon(this, sx + 26, sy + tileH / 2, st.icon, 22, st.accent));
+        if (compact) {
+          // value above the label (side by side they overlapped at phone font sizes)
+          dc.add(uiText(this, sx + 48, sy + 24, st.value, 'number', { size: 22 }).setOrigin(0, 0.5));
+          const lbl = uiText(this, sx + 48, sy + 56, st.label, 'caption', { size: 12 }).setOrigin(0, 0.5);
+          statLabels.push({ lbl, maxW: statW - 56 });
+          dc.add(lbl);
+        } else {
+          const val = uiText(this, sx + 48, sy + 28, st.value, 'number', { size: 22 }).setOrigin(0, 0.5);
+          const lbl = uiText(this, sx + statW - 12, sy + 28, st.label, 'caption', { size: 12 }).setOrigin(1, 0.5);
+          statLabels.push({ lbl, maxW: statW - 12 - (48 + val.width + 10) });
+          dc.add([val, lbl]);
+        }
       });
-      dc.add(addIcon(this, ix + 12, dy + 268, 'star', 20, Colors.warning));
-      dc.add(
-        uiText(this, ix + 32, dy + 256, map.mechanicSummary, 'bodySm', {
-          size: 18,
-          color: Css.textPrimary,
-          wordWrap: { width: iw - 34 },
-          maxLines: 5,
-        }),
-      );
+      const statK = Math.max(0.6, Math.min(1, ...statLabels.map((l) => l.maxW / Math.max(1, l.lbl.width))));
+      for (const l of statLabels) l.lbl.setScale(statK);
+      fy += 2 * (tileH + 8) + 8;
+      const summaryTxt = uiText(this, ix + 32, fy, map.mechanicSummary, 'bodySm', {
+        size: 18,
+        color: Css.textPrimary,
+        wordWrap: { width: iw - 34 },
+        maxLines: 5,
+      });
+      for (let lines = 4; lines >= 1 && fy + summaryTxt.height > dy + dh - 12; lines--) summaryTxt.setMaxLines(lines);
+      ellipsizeWrapped(summaryTxt, map.mechanicSummary);
+      dc.add(addIcon(this, ix + 12, fy + 12, 'star', 20, Colors.warning));
+      dc.add(summaryTxt);
     } else {
       dc.add(addIcon(this, x + w / 2, dy + dh / 2 - 50, 'shuffle', 64, Colors.warning));
       dc.add(uiText(this, x + w / 2, dy + dh / 2 + 16, 'MAPPA CASUALE', 'h2').setOrigin(0.5));
@@ -553,7 +631,7 @@ export class LobbyScene extends Phaser.Scene {
     const rows: RuleRow[] = [
       {
         label: 'Ospiti dell’Eclissi (Impostori)',
-        hint: 'Numero di Parassiti nascosti nell’equipaggio',
+        hint: 'Numero di Ospiti nascosti nell’equipaggio',
         icon: 'kill',
         value: `${s.eclipseCount}`,
         onNext: () => GameSession.updateSettings({ eclipseCount: (s.eclipseCount % 3) + 1 }),
@@ -576,7 +654,7 @@ export class LobbyScene extends Phaser.Scene {
         onPrev: () => GameSession.updateSettings({ killCooldownSec: cycle([15, 22, 28, 35], s.killCooldownSec, -1, 22) }),
       },
       {
-        label: 'Ruoli Speciali & Abilità [X]',
+        label: 'Ruoli Speciali & Abilità',
         hint: 'Medico, Ingegnere, Spettro, Mimico e altri',
         icon: 'ability',
         value: s.specialRoles ? 'ATTIVI' : 'CLASSICO',
@@ -585,9 +663,9 @@ export class LobbyScene extends Phaser.Scene {
       },
       {
         label: 'Task per Operativo',
-        hint: 'Protocolli tecnici assegnati a ogni membro',
+        hint: 'Protocolli assegnati a ogni membro (scalati sulla mappa)',
         icon: 'task',
-        value: `${s.tasksPerPlayer}`,
+        value: effectiveTaskLabel(s),
         onNext: () => GameSession.updateSettings({ tasksPerPlayer: cycle([4, 5, 7], s.tasksPerPlayer, 1, 5) }),
         onPrev: () => GameSession.updateSettings({ tasksPerPlayer: cycle([4, 5, 7], s.tasksPerPlayer, -1, 5) }),
       },

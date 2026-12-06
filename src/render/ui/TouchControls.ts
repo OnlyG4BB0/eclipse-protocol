@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { loadPrefs } from '../../config';
-import { isTouchDevice } from '../viewport';
+import { compactTouchMul, isTouchUi } from '../viewport';
 import { addIcon } from './Icons';
 import { Colors } from './Theme';
 
@@ -25,8 +25,8 @@ export class TouchControls {
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
-    this.enabled = isTouchDevice() || scene.sys.game.device.input.touch;
-    const scale = loadPrefs().touchScale;
+    this.enabled = isTouchUi();
+    const scale = loadPrefs().touchScale * compactTouchMul();
     this.maxRadius = Math.round(86 * scale);
     this.homeX = Math.round(70 + this.maxRadius + 24 * scale);
     this.homeY = scene.scale.height - Math.round(70 + this.maxRadius + 14 * scale);

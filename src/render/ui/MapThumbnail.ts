@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { TILE_SIZE } from '../../config';
 import type { MapDef, RoomDef } from '../../content/maps/types';
 import { iconResolution } from './Icons';
+import { addStaticCanvasTexture } from '../canvasTexture';
 
 /**
  * Procedural map thumbnails rendered from MapDef data (rooms, corridors, doors, vents) into a cached
@@ -175,7 +176,7 @@ export function ensureMapThumbnail(
     ctx.fill();
   }
 
-  const tex = scene.textures.addCanvas(key, canvas);
+  const tex = addStaticCanvasTexture(scene, key, canvas);
   tex?.setFilter(Phaser.Textures.FilterMode.LINEAR);
   return info;
 }

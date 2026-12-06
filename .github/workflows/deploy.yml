@@ -43,7 +43,11 @@ jobs:
         run: npm run build
 
       - name: Sync Capacitor Android assets
-        run: npx cap sync android
+        # The presentation site is web-only: keep it out of the APK, then put it back for Pages.
+        run: |
+          mv dist/presentazione "$RUNNER_TEMP/presentazione"
+          npx cap sync android
+          mv "$RUNNER_TEMP/presentazione" dist/presentazione
 
       - name: Accept Android SDK licenses
         run: |

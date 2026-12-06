@@ -7,11 +7,40 @@ import { ensureSharedWorldTextures } from '../pixel/SpriteForge';
 import { VisionCaster } from './visionCast';
 
 const FOG_COLOR = 0x03050c;
-const FOG_ALPHA = 0.86;
+/**
+ * Darkness outside the vision polygon. Deliberately NOT opaque: the station outside your cone reads
+ * as "remembered" geometry (wall caps, rims, room shapes, prop silhouettes) like fog of war over
+ * explored terrain. Actors, bodies and ability VFX outside vision are hidden by the scene itself
+ * (radius + line-of-sight test), never by this layer, so a lighter fog leaks no information.
+ */
+const FOG_ALPHA = 0.66;
+/**
+ * During a blackout the remembered station fades much further (the mesh is built at this alpha and
+ * the Graphics alpha scales it down to FOG_ALPHA the rest of the time, so switching costs nothing).
+ */
+const FOG_ALPHA_BLACKOUT = 0.84;
 /** Soft falloff (px) at the edge of the vision radius (centred on the radius). */
-const FEATHER_RADIUS = 46;
+const FEATHER_RADIUS = 72;
+/** Vision-cone ray count per quality preset (also shown in the Options screen). */
+export const VISION_RAYS_BY_QUALITY: Readonly<Record<QualityPreset, number>> = {
+  high: 160,
+  balanced: 112,
+  performance: 72,
+};
 /** Soft falloff (px) where a ray is stopped by a wall or door. */
-const FEATHER_WALL = 14;
+const FEATHER_WALL = 16;
+/**
+ * Fog never starts inside a small ellipse around the viewer's feet: MIN_CLEAR_X px sideways / down,
+ * MIN_CLEAR_UP px straight up (the operative's body), so a wall right next to you never cuts a shadow
+ * wedge through your own sprite.
+ */
+const MIN_CLEAR_X = 20;
+const MIN_CLEAR_UP = 70;
+/** Soft personal light that lifts the vision cone above the remembered darkness. */
+const VIEWER_LIGHT_ALPHA = 0.11;
+const VIEWER_LIGHT_TINT = 0xcfe8ff;
+/** Blackout: the tint over the whole world (on top of the much smaller radius). */
+const BLACKOUT_TINT_ALPHA = 0.1;
 const MAX_RAYS = 192;
 const PREFS_REFRESH_SEC = 2;
 
@@ -35,6 +64,7 @@ export class Lighting2D {
   private readonly glowBaseAlpha: number[] = [];
   private readonly fog: Phaser.GameObjects.Graphics;
   private readonly alarmOverlay: Phaser.GameObjects.Rectangle;
+  private readonly viewerLight: Phaser.GameObjects.Image;
 
   private readonly dirX = new Float32Array(MAX_RAYS);
   private readonly dirY = new Float32Array(MAX_RAYS);
@@ -44,6 +74,8 @@ export class Lighting2D {
   private readonly outerY = new Float32Array(MAX_RAYS);
   private readonly farX = new Float32Array(MAX_RAYS);
   private readonly farY = new Float32Array(MAX_RAYS);
+  /** Upward clearance per ray (ellipse MIN_CLEAR_X x MIN_CLEAR_UP), precomputed with the directions. */
+  private readonly clearUp = new Float32Array(MAX_RAYS);
   private dirCount = 0;
   private readonly triOffsets = new Int32Array(MAX_RAYS * 4);
   private triCursor = 0;
@@ -75,8 +107,9 @@ export class Lighting2D {
     for (const rm of map.rooms) {
       const cx = (rm.col + rm.w * 0.5) * TILE_SIZE;
       const cy = (rm.row + rm.h * 0.5) * TILE_SIZE;
-      const rad = Math.max(rm.w, rm.h) * TILE_SIZE * 0.62;
-      const baseAlpha = Math.min(0.42, (rm.lightIntensity ?? 0.16) * 1.6);
+      const rad = Math.max(rm.w, rm.h) * TILE_SIZE * 0.66;
+      // Strong enough that props and wall faces catch the room's colour inside your cone.
+      const baseAlpha = Math.min(0.48, (rm.lightIntensity ?? 0.16) * 1.9);
       const glow = scene.add
         .image(cx, cy, 'fx_soft')
         .setTint(rm.lightColor)
@@ -88,7 +121,16 @@ export class Lighting2D {
       this.glowBaseAlpha.push(baseAlpha);
     }
 
-    this.fog = scene.add.graphics().setDepth(450);
+    // Personal light under the fog (fog 450): brightens the cone, invisible outside it.
+    this.viewerLight = scene.add
+      .image(0, 0, 'fx_lamp')
+      .setTint(VIEWER_LIGHT_TINT)
+      .setAlpha(VIEWER_LIGHT_ALPHA)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(321)
+      .setVisible(false);
+
+    this.fog = scene.add.graphics().setDepth(450).setAlpha(FOG_ALPHA / FOG_ALPHA_BLACKOUT);
 
     const worldW = map.cols * TILE_SIZE;
     const worldH = map.rows * TILE_SIZE;
@@ -100,9 +142,7 @@ export class Lighting2D {
   }
 
   private rayCountForQuality(): number {
-    if (this.quality === 'performance') return 72;
-    if (this.quality === 'balanced') return 112;
-    return 160;
+    return VISION_RAYS_BY_QUALITY[this.quality];
   }
 
   private ensureDirections(count: number): void {
@@ -113,6 +153,9 @@ export class Lighting2D {
       const a = ((i + 0.5) / count) * Math.PI * 2;
       this.dirX[i] = Math.cos(a);
       this.dirY[i] = Math.sin(a);
+      const ex = MIN_CLEAR_UP * this.dirX[i]!;
+      const ey = MIN_CLEAR_X * this.dirY[i]!;
+      this.clearUp[i] = Math.max(MIN_CLEAR_X, (MIN_CLEAR_X * MIN_CLEAR_UP) / Math.hypot(ex, ey));
     }
   }
 
@@ -143,6 +186,13 @@ export class Lighting2D {
         inner = freeInner;
         outer = freeOuter;
       }
+      // Keep a small clear disc (taller upward) around the viewer: a wall right next to you must not
+      // cut a shadow wedge through your own operative.
+      const clear = Math.min(freeInner, dy < 0 ? this.clearUp[i]! : MIN_CLEAR_X);
+      if (inner < clear) {
+        inner = clear;
+        if (outer < inner + FEATHER_WALL) outer = inner + FEATHER_WALL;
+      }
       this.innerX[i] = vx + dx * inner;
       this.innerY[i] = vy + dy * inner;
       this.outerX[i] = vx + dx * outer;
@@ -157,7 +207,7 @@ export class Lighting2D {
       this.meshRayCount = count;
       const g = this.fog;
       const c = FOG_COLOR;
-      const A = FOG_ALPHA;
+      const A = FOG_ALPHA_BLACKOUT;
       g.clear();
       this.triCursor = 0;
       // WebGL fillTriangle maps vertices (v0, v1, v2) to gradient corners (TL, TR, BL).
@@ -247,7 +297,7 @@ export class Lighting2D {
     }
     if (mode === this.glowMode) return;
     this.glowMode = mode;
-    const mul = mode === 'blackout' ? 0.25 : 1;
+    const mul = mode === 'blackout' ? 0.3 : 1;
     for (let i = 0; i < this.glows.length; i++) this.glows[i]!.setAlpha(this.glowBaseAlpha[i]! * mul);
   }
 
@@ -277,8 +327,14 @@ export class Lighting2D {
 
     if (isGhost) {
       if (this.fog.visible) this.fog.setVisible(false);
+      if (this.viewerLight.visible) this.viewerLight.setVisible(false);
     } else {
       if (!this.fog.visible) this.fog.setVisible(true);
+      const light = this.viewerLight;
+      if (!light.visible) light.setVisible(true);
+      light.setPosition(viewerX, viewerY - 14);
+      const lightD = visionRadius * 2.1;
+      if (Math.abs(light.displayWidth - lightD) > 1) light.setDisplaySize(lightD, lightD);
       const rayCount = Math.min(MAX_RAYS, this.rayCountForQuality());
       const farR = this.farRadius();
       const dirty =
@@ -300,13 +356,15 @@ export class Lighting2D {
     }
 
     this.updateGlows(sabotage);
+    const fogMul = sabotage === 'blackout' ? 1 : FOG_ALPHA / FOG_ALPHA_BLACKOUT;
+    if (this.fog.alpha !== fogMul) this.fog.setAlpha(fogMul);
 
     if (sabotage === 'meltdown') {
       const pulse = (Math.sin(this.time * 7.5) + 1) * 0.5;
       this.alarmOverlay.setFillStyle(0xff1744, 0.06 + pulse * 0.16);
       if (!this.alarmOverlay.visible) this.alarmOverlay.setVisible(true);
     } else if (sabotage === 'blackout') {
-      this.alarmOverlay.setFillStyle(0x02030a, 0.22);
+      this.alarmOverlay.setFillStyle(0x02030a, BLACKOUT_TINT_ALPHA);
       if (!this.alarmOverlay.visible) this.alarmOverlay.setVisible(true);
     } else if (this.alarmOverlay.visible) {
       this.alarmOverlay.setVisible(false);
@@ -317,6 +375,7 @@ export class Lighting2D {
     for (const g of this.glows) g.destroy();
     this.glows.length = 0;
     this.fog.destroy();
+    this.viewerLight.destroy();
     this.alarmOverlay.destroy();
   }
 }

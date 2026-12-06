@@ -17,7 +17,11 @@ export type ClientToHostMsg =
 export type HostToClientMsg =
   | { t: 'lobby_state'; ver: number; yourId: string; roomCode: string; slots: LobbySlot[]; settings: MatchSettings }
   | { t: 'match_start'; snapshot: PublicSnapshot }
-  | { t: 'snapshot'; snapshot: PublicSnapshot }
+  /**
+   * 20 Hz match state. `sameChat` / `sameSensors`: the chat / sensor log did not change since the
+   * previous snapshot, so they were left out (sent empty) and the client keeps its last copy.
+   */
+  | { t: 'snapshot'; snapshot: PublicSnapshot; sameChat?: boolean; sameSensors?: boolean }
   | { t: 'return_lobby'; slots: LobbySlot[]; settings: MatchSettings }
   | { t: 'kicked'; reason: string }
   /** PeerJS ids of every room member (playerId -> peerId) so clients can build the proximity-voice mesh. */

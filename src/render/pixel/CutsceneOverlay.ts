@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
 import { isEclipseTeam, ROLES } from '../../content/roles';
+import { ROLE_REVEAL_SEC } from '../../game/setup';
 import type { PublicActorView } from '../../game/state';
 import type { KillStyleId, RoleId, SuitLook } from '../../types';
 import { ensureOperativeTextures, operativeAnimKey } from './SpriteForge';
 import { UITheme } from '../ui/Theme';
+import { controlHint } from '../viewport';
 
 export class CutsceneOverlay {
   private readonly scene: Phaser.Scene;
@@ -74,7 +76,7 @@ export class CutsceneOverlay {
       .setAlpha(0);
 
     const desc = this.scene.add
-      .text(w / 2, h * 0.81, `${roleDef.tagline}\n${roleDef.description}`, {
+      .text(w / 2, h * 0.81, controlHint(`${roleDef.tagline}\n${roleDef.description}`), {
         fontFamily: UITheme.fontBody,
         fontSize: '27px',
         fontStyle: '600',
@@ -131,7 +133,9 @@ export class CutsceneOverlay {
 
     SoundEngine.playSfx(eclipse ? 'sabotage_start' : 'task_done');
 
-    this.scene.time.delayedCall(3400, () => {
+    // Kept in step with the simulation: bots stay put for ROLE_REVEAL_SEC, so the reveal holds until
+    // ~2.4 s before that (fade included), leaving a short beat to look around before bots move.
+    this.scene.time.delayedCall(Math.max(3400, ROLE_REVEAL_SEC * 1000 - 2400), () => {
       if (this.activeContainer !== root) return;
       this.scene.tweens.add({
         targets: root,
@@ -163,10 +167,11 @@ export class CutsceneOverlay {
     const kKey = ensureOperativeTextures(this.scene, killerLook);
     const vKey = ensureOperativeTextures(this.scene, victimLook);
 
-    const killerSp = this.scene.add.sprite(w / 2 - 260, h / 2 + 28, kKey, 'lunge_0').setScale(4.4);
+    // Feet stay ~20 px inside the 310 px band (they used to touch its bottom border).
+    const killerSp = this.scene.add.sprite(w / 2 - 260, h / 2 + 8, kKey, 'lunge_0').setScale(4.4);
     killerSp.play(operativeAnimKey(kKey, 'lunge'));
 
-    const victimSp = this.scene.add.sprite(w / 2 + 170, h / 2 + 34, vKey, 'idle_0').setScale(4.0).setFlipX(true);
+    const victimSp = this.scene.add.sprite(w / 2 + 170, h / 2 + 14, vKey, 'idle_0').setScale(4.0).setFlipX(true);
 
     const fxGfx = this.scene.add.graphics();
     const subtitle =
@@ -207,7 +212,7 @@ export class CutsceneOverlay {
         fxGfx.lineStyle(3, 0xffffff, 0.9);
         fxGfx.lineBetween(w / 2 - 20, h / 2, w / 2 + 210, h / 2 + 4);
 
-        victimSp.setFlipX(false).setY(h / 2 + 54);
+        victimSp.setFlipX(false).setY(h / 2 + 34);
         victimSp.play(operativeAnimKey(vKey, 'death'));
 
         for (let i = 0; i < 24; i++) {

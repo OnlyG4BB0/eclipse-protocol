@@ -31,7 +31,7 @@ import {
   staggerIn,
   uiText,
 } from '../ui/Theme';
-import { positionOverlayInput } from '../viewport';
+import { bindSceneRelayout, isCompactScreen, positionOverlayInput } from '../viewport';
 
 type ArmoryTab = 'suit' | 'pattern' | 'visor' | 'helmet' | 'neck' | 'hand' | 'back' | 'collab';
 type PreviewMode = 'idle' | 'walk' | 'scan' | 'wave' | 'dance' | 'parasite';
@@ -103,9 +103,8 @@ export class ArmoryScene extends Phaser.Scene {
     fadeInScene(this);
     this.buildUI(prefs.name);
 
-    this.scale.on('resize', this.onResize, this);
+    bindSceneRelayout(this, () => this.onResize());
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.scale.off('resize', this.onResize, this);
       this.removeInput();
     });
   }
@@ -367,16 +366,25 @@ export class ArmoryScene extends Phaser.Scene {
         color: sel ? Css.textPrimary : Css.textMuted,
       }).setOrigin(0.5);
       const kids: Phaser.GameObjects.GameObject[] = [g, lbl];
+      const lblMax = tabW - (tb.id === 'collab' ? 40 : 14);
+      if (lbl.width > lblMax) lbl.setScale(lblMax / lbl.width);
       if (tb.id === 'collab') {
         lbl.setX(tx + tabW / 2 + 10);
-        kids.push(addIcon(this, lbl.x - lbl.width / 2 - 14, y + 28, 'star', 16, Colors.danger));
+        kids.push(addIcon(this, lbl.x - lbl.displayWidth / 2 - 14, y + 28, 'star', 16, Colors.danger));
       }
       const val = uiText(this, tx + tabW / 2, y + 56, this.currentValueName(tb.id), 'caption', {
         size: 13,
         color: sel ? Css.textPrimary : Css.textDim,
       }).setOrigin(0.5);
-      if (val.width > tabW - 14) val.setScale((tabW - 14) / val.width);
-      kids.push(val);
+      const valFit = val.width > tabW - 14 ? (tabW - 14) / val.width : 1;
+      if (isCompactScreen() && valFit < 0.72) {
+        // Phones: a value squeezed to ~4 CSS px is unreadable; the tile grid below shows it anyway.
+        val.destroy();
+        lbl.setY(y + tabH / 2 - 2);
+      } else {
+        val.setScale(valFit);
+        kids.push(val);
+      }
       const hit = this.add
         .rectangle(tx + tabW / 2, y + tabH / 2, tabW, tabH, 0xffffff, 0)
         .setInteractive({ useHandCursor: true });

@@ -160,16 +160,22 @@ export function computeWindowSpans(map: MapDef, f: WallField): WindowSpan[] {
 
 /* ------------------------------------------------------------------ */
 
+/** Global floor brightness lift (see drawFloorTile). */
+const FLOOR_LIFT = 0.06;
+/** Wall caps: lift of the palette's wallTop and how much of the trim colour is mixed in. */
+const CAP_LIFT = 0.3;
+const CAP_TRIM_MIX = 0.22;
+
 function corridorTints(theme: WorldTheme): [number, number] {
   switch (theme) {
     case 'gothic_storm':
-      return [0x1e1828, 0x1a1422];
+      return [0x241d31, 0x1f1829];
     case 'deep_abyss':
-      return [0x102632, 0x0d202a];
+      return [0x142d3b, 0x112733];
     case 'neon_night':
-      return [0x1b1632, 0x17122a];
+      return [0x211b3b, 0x1c1633];
     default:
-      return [0x172135, 0x141c2e];
+      return [0x1c2840, 0x182237];
   }
 }
 
@@ -185,7 +191,9 @@ function drawFloorTile(
 ): void {
   const checker = (c + r) % 2 === 0;
   const n = hash2(c, r, 3);
-  ctx.fillStyle = css(shade(checker ? tint : tintAlt, (n - 0.5) * 0.06));
+  // FLOOR_LIFT: the map tints were tuned under the old near-opaque fog; lift them so the floor keeps
+  // some contrast against wall caps and the void once the fog only dims it.
+  ctx.fillStyle = css(shade(checker ? tint : tintAlt, FLOOR_LIFT + (n - 0.5) * 0.06));
   ctx.fillRect(x, y, T, T);
 
   switch (pattern) {
@@ -378,29 +386,52 @@ function drawCap(
   pal: MapDef['wallPalette'],
   acc: ReturnType<typeof fieldAccess>,
 ): void {
-  ctx.fillStyle = css(shade(pal.wallTop, (hash2(c, r, 21) - 0.5) * 0.08));
+  // Caps used to be ~wallTop, barely above the void colour: in play every side / south wall read as a
+  // black slab. Lift them toward the trim colour so the station's silhouette reads even under the fog.
+  const capBase = mix(shade(pal.wallTop, CAP_LIFT), pal.wallTopTrim, CAP_TRIM_MIX);
+  ctx.fillStyle = css(shade(capBase, (hash2(c, r, 21) - 0.5) * 0.08));
   ctx.fillRect(x, y, T, T);
   // panel line every other tile for a constructed look
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
   if (c % 2 === 0) ctx.fillRect(x, y + 3, 1, T - 6);
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  if (c % 2 === 0) ctx.fillRect(x + 1, y + 3, 1, T - 6);
   const exposed = (nc: number, nr: number): boolean => acc.hOf(nc, nr) !== h;
+  // An exposed edge faces the station interior when floor lies on that side within the cap's rise
+  // (caps float `h` px above their tile, so the floor they border is up to two rows further south).
+  const rise = Math.ceil(h / T);
+  const interior = (dc: number, dr: number): boolean => {
+    for (let k = 0; k <= rise; k++) if (acc.isF(c + dc, r + dr + k)) return true;
+    return false;
+  };
   const trim = pal.wallTopTrim;
-  // light from the top-left: north / west rims bright, east rims darker
+  const rim = pal.baseboard;
+  // light from the top-left: north / west rims bright, east rims darker; edges facing the interior
+  // also get a thin emissive line in the map's accent colour (the wall-top "rim light").
   if (exposed(c, r - 1)) {
-    ctx.fillStyle = css(trim);
+    ctx.fillStyle = css(shade(trim, 0.12));
     ctx.fillRect(x, y, T, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillStyle = interior(0, -1) ? css(rim, 0.7) : 'rgba(255,255,255,0.3)';
     ctx.fillRect(x, y, T, 1);
   }
   if (exposed(c - 1, r)) {
-    ctx.fillStyle = css(shade(trim, 0.1));
+    ctx.fillStyle = css(shade(trim, 0.18));
     ctx.fillRect(x, y, 2, T);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillStyle = interior(-1, 0) ? css(rim, 0.6) : 'rgba(255,255,255,0.24)';
     ctx.fillRect(x, y, 1, T);
   }
   if (exposed(c + 1, r)) {
-    ctx.fillStyle = css(shade(trim, -0.3));
+    ctx.fillStyle = css(shade(trim, -0.12));
     ctx.fillRect(x + T - 2, y, 2, T);
+    if (interior(1, 0)) {
+      ctx.fillStyle = css(rim, 0.45);
+      ctx.fillRect(x + T - 1, y, 1, T);
+    }
+  }
+  if (exposed(c, r + 1) && acc.hOf(c, r + 1) > h) {
+    // a taller wall rises right behind this cap's south edge: crisp shadow line
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x, y + T - 2, T, 2);
   }
 }
 
@@ -420,9 +451,9 @@ function drawFace(
   const panel = Math.floor(c / 2);
   const tone = (hash2(panel, r, 5) - 0.5) * 0.08;
   const g = ctx.createLinearGradient(0, top, 0, top + h);
-  g.addColorStop(0, css(shade(pal.wallFace, 0.14 + tone)));
-  g.addColorStop(0.5, css(shade(mix(pal.wallFace, pal.wallFaceDark, 0.45), tone)));
-  g.addColorStop(1, css(shade(pal.wallFaceDark, -0.32)));
+  g.addColorStop(0, css(shade(pal.wallFace, 0.26 + tone)));
+  g.addColorStop(0.5, css(shade(mix(pal.wallFace, pal.wallFaceDark, 0.4), 0.08 + tone)));
+  g.addColorStop(1, css(shade(pal.wallFaceDark, -0.2)));
   ctx.fillStyle = g;
   ctx.fillRect(x, top, T, h);
 
@@ -581,9 +612,9 @@ function drawFace(
   }
 
   // cornice (lit top edge) + overhang shadow
-  ctx.fillStyle = css(pal.wallTopTrim);
+  ctx.fillStyle = css(shade(pal.wallTopTrim, 0.16));
   ctx.fillRect(x, top, T, cor);
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillStyle = 'rgba(255,255,255,0.38)';
   ctx.fillRect(x, top, T, 1);
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
   ctx.fillRect(x, top + cor, T, 2);
@@ -827,7 +858,7 @@ export function bakeWorld(map: MapDef, nav: NavGrid, f: WallField, opts: BakeOpt
         const rad = rrad[idx]!;
         const d = Math.hypot(wx - rcx[idx]!, wy - rcy[idx]!);
         const t = Math.max(0, Math.min(1, (d - rad * 0.35) / (rad * 0.65)));
-        data[(py * vw + px) * 4 + 3] = Math.round(t * 0.3 * 255);
+        data[(py * vw + px) * 4 + 3] = Math.round(t * 0.24 * 255);
       }
     }
     vig.ctx.putImageData(img, 0, 0);

@@ -19,9 +19,9 @@
  *                     and evidence-weighted voting (witnessed kill > vent > proximity > skip).
  */
 import {
-  BASE_CREW_VISION,
   BASE_ECLIPSE_VISION,
   BLACKOUT_VISION_MUL,
+  crewVisionRadius,
   EMERGENCY_RANGE,
   INTERACT_RANGE,
   KILL_RANGE,
@@ -41,6 +41,7 @@ import {
   appendChat,
   completeTask,
   getMapNav,
+  mimicCopiedPlayer,
   triggerEmote,
   tryCloseRoomDoors,
   tryFixSabotage,
@@ -50,6 +51,7 @@ import {
   tryTriggerSabotage,
   tryVentAction,
 } from './simulation';
+import { ROLE_REVEAL_SEC } from './setup';
 import type { BodyState, MatchState, MeetingState, PlayerInputCmd, PlayerState } from './state';
 import { castVote } from './voting';
 
@@ -422,8 +424,7 @@ function doorKeyOf(closed: ReadonlySet<string>): string {
 
 function visionRadiusOf(state: MatchState, p: PlayerState): number {
   if (isEclipseTeam(p.role)) return BASE_ECLIPSE_VISION * state.settings.eclipseVisionMul;
-  const blackout = state.activeSabotage?.kind === 'blackout' ? BLACKOUT_VISION_MUL : 1;
-  return BASE_CREW_VISION * state.settings.crewVisionMul * blackout;
+  return crewVisionRadius(state.settings.crewVisionMul, state.activeSabotage?.kind === 'blackout');
 }
 
 /**
@@ -481,7 +482,7 @@ function sightFrom(
 /** Who does a witness THINK this player is (Mutaforma disguise fools eyes, not DNA). */
 function apparentIdentity(state: MatchState, p: PlayerState): { id: string; name: string } {
   if (p.mimicTimer > 0 && p.mimicTargetName) {
-    const copied = state.players.find((q) => q.name === p.mimicTargetName);
+    const copied = mimicCopiedPlayer(state, p);
     return { id: copied?.id ?? p.id, name: p.mimicTargetName };
   }
   return { id: p.id, name: p.name };
@@ -552,14 +553,33 @@ export function suitFamilyOf(suitId: string): SuitFamily | null {
   return 'viola';
 }
 
+/**
+ * Seconds a bot spends at a station, close to how long a human takes on the matching minigame (the
+ * MedScan is the classic 10 s scan). Short values made the crew win on tasks in ~90 s.
+ */
 const TASK_WORK_SEC: Record<TaskKind, number> = {
-  wires: 3.2,
-  oscilloscope: 3.6,
-  keypad: 3.0,
-  biopurge: 4.0,
-  hexshield: 3.4,
-  medscan: 4.2,
+  wires: 10.0,
+  oscilloscope: 11.0,
+  keypad: 9.5,
+  biopurge: 12.0,
+  hexshield: 10.5,
+  medscan: 10.0,
 };
+/** After a task, chance that a crew bot takes a short break (stroll, buddy up, cameras) first. */
+const TASK_BREAK_CHANCE = 0.5;
+const TASK_BREAK_SEC: readonly [number, number] = [5, 12];
+/** Parasite bots never hunt before this much match time (role reveal + ~20 s of real play). */
+const FIRST_HUNT_AT_SEC = ROLE_REVEAL_SEC + 20;
+/** After a kill a Parasite bot lies low a little longer than the cooldown (scaled down by boldness). */
+const POST_KILL_LIE_LOW_SEC: readonly [number, number] = [20, 40];
+/**
+ * After a meeting every Parasite bot rolls its own delay (0-6 s) and each further living ally adds 6-10 s,
+ * so two allies never strike in the same breath when their cooldowns reset together.
+ */
+const POST_MEETING_DELAY_SEC: readonly [number, number] = [4, 12];
+const POST_MEETING_ALLY_STAGGER_SEC: readonly [number, number] = [6, 10];
+/** After any Parasite kill, allied Parasite bots wait this long before their own (no back-to-back team kills). */
+const TEAM_KILL_SPACING_SEC: readonly [number, number] = [18, 32];
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -633,7 +653,7 @@ const CLAIM_WEIGHT: Record<ClaimKind, number> = {
   witness_attack: 40,
   witness_ability: 38,
   witness_vent: 26,
-  near_body: 9,
+  near_body: 12,
   accuse: 6,
   clear: -30,
   alibi_with: -14,
@@ -712,11 +732,15 @@ type BotBrain = {
   agent: NavAgent;
   boldness: number;
   chatty: number;
+  /** 0 = gives everyone the benefit of the doubt, 1 = votes on thin evidence. */
+  suspicious: number;
   // Work / movement
   taskId: string | null;
   workTimer: number;
   workNeed: number;
   taskBlockedUntil: Map<string, number>;
+  /** Crew: no new task before this time (a short break after finishing one). */
+  taskBreakUntil: number;
   pauseTimer: number;
   pauseScan: boolean;
   pauseWatch: boolean;
@@ -727,6 +751,8 @@ type BotBrain = {
   preyReevalAt: number;
   preyWaited: number;
   preyBlacklist: Map<string, number>;
+  /** Parasite: no hunting before this match time (lying low after a kill, staggered after a meeting). */
+  huntNotBefore: number;
   frameIntent: boolean;
   blackoutIntent: boolean;
   escape: EscapePlan | null;
@@ -902,10 +928,12 @@ export class BotDirector {
         agent: newAgent(),
         boldness: this.rand(0.25, 1),
         chatty: this.rand(0.35, 1),
+        suspicious: this.rng(),
         taskId: null,
         workTimer: 0,
         workNeed: 3,
         taskBlockedUntil: new Map(),
+        taskBreakUntil: 0,
         pauseTimer: this.rand(0.1, 1.2),
         pauseScan: false,
         pauseWatch: false,
@@ -915,6 +943,7 @@ export class BotDirector {
         preyReevalAt: 0,
         preyWaited: 0,
         preyBlacklist: new Map(),
+        huntNotBefore: 0,
         frameIntent: false,
         blackoutIntent: false,
         escape: null,
@@ -976,6 +1005,8 @@ export class BotDirector {
       if (state.phase !== 'playing') break; // a bot just called a meeting
       const b = this.getBrain(bot);
       inputs.set(bot.id, { dx: 0, dy: 0 });
+      // Everyone is still looking at the role reveal: bots wait at spawn like the humans do.
+      if (state.elapsedSec < ROLE_REVEAL_SEC) continue;
 
       if (bot.alive) {
         b.perceiveTimer -= dt;
@@ -1210,6 +1241,13 @@ export class BotDirector {
         const x = body?.x ?? killer.x;
         const y = body?.y ?? killer.y;
         this.killLedger.set(ev.victimId, { killerId: killer.id, killerSuit: killer.look.suit, at: body?.diedAtSec ?? ctx.now });
+        if (live && isEclipseTeam(killer.role)) {
+          for (const ally of state.players) {
+            if (!ally.isBot || !ally.alive || ally.id === killer.id || !isEclipseTeam(ally.role)) continue;
+            const ab = this.getBrain(ally);
+            ab.huntNotBefore = Math.max(ab.huntNotBefore, ctx.now + this.rand(TEAM_KILL_SPACING_SEC[0], TEAM_KILL_SPACING_SEC[1]));
+          }
+        }
         this.registerWitnesses(ictx, 'kill', killer.id, appOf(killer), x, y, ev.victimId, ev.victimName, null);
       } else if (ev.kind === 'shield_broken') {
         const killer = state.players.find((p) => p.id === ev.killerId);
@@ -1485,18 +1523,33 @@ export class BotDirector {
       return;
     }
     if (this.sabRespondersKind === sab.kind && ctx.now - this.sabRespondersAt < 2) return;
+    const sameSabotage = this.sabRespondersKind === sab.kind;
     this.sabRespondersKind = sab.kind;
     this.sabRespondersAt = ctx.now;
     const station = ctx.map.sabotages.find((s) => s.kind === sab.kind);
-    this.sabResponders.clear();
-    if (!station) return;
+    if (!station) {
+      this.sabResponders.clear();
+      return;
+    }
     const pos = tileCenter(station.col, station.row);
     const crewBots = ctx.state.players
       .filter((p) => p.isBot && p.alive && ROLES[p.role].team === 'crew')
       .map((p) => ({ p, d: Math.hypot(p.x - pos.x, p.y - pos.y) }))
       .sort((a, c) => a.d - c.d);
+    const alive = new Set(crewBots.map((e) => e.p.id));
+    if (sameSabotage) {
+      // Keep the chosen responders until the sabotage is repaired: re-picking by distance every
+      // couple of seconds made bots turn around mid-route and dragged blackouts on. Only replace
+      // responders that died (or are no longer crew bots).
+      for (const id of [...this.sabResponders]) if (!alive.has(id)) this.sabResponders.delete(id);
+    } else {
+      this.sabResponders.clear();
+    }
     const want = sab.kind === 'meltdown' ? 3 : 2;
-    crewBots.slice(0, want).forEach((e) => this.sabResponders.add(e.p.id));
+    for (const e of crewBots) {
+      if (this.sabResponders.size >= want) break;
+      this.sabResponders.add(e.p.id);
+    }
     if (sab.kind === 'meltdown') {
       for (const e of crewBots) if (e.d < T * 22) this.sabResponders.add(e.p.id);
     }
@@ -1525,6 +1578,7 @@ export class BotDirector {
     const { state, map, now } = ctx;
     const pending = bot.assignedTaskIds.filter((id) => !bot.completedTaskIds.includes(id));
     if (pending.length === 0) return false;
+    if (now < b.taskBreakUntil && (!b.taskId || b.workTimer === 0)) return false;
 
     if (!b.taskId || !pending.includes(b.taskId)) {
       const avail = pending.filter((id) => (b.taskBlockedUntil.get(id) ?? -1) <= now);
@@ -1535,7 +1589,8 @@ export class BotDirector {
         const st = map.tasks.find((t) => t.id === id);
         if (!st) continue;
         const p = tileCenter(st.col, st.row);
-        const d = Math.hypot(p.x - bot.x, p.y - bot.y);
+        // Mostly the nearest station, but people do not plan perfect routes.
+        const d = Math.hypot(p.x - bot.x, p.y - bot.y) * this.rand(0.75, 1.6);
         if (d < bestD) {
           bestD = d;
           best = id;
@@ -1570,6 +1625,12 @@ export class BotDirector {
         }
         b.taskId = null;
         b.workTimer = 0;
+        if (this.rng() < TASK_BREAK_CHANCE) {
+          // A short break before the next station: wander to another room, buddy up or check cameras.
+          b.taskBreakUntil = now + this.rand(TASK_BREAK_SEC[0], TASK_BREAK_SEC[1]);
+          b.wander = null;
+          b.pauseTimer = this.rand(0.4, 1.4);
+        }
       }
       return true;
     }
@@ -1587,12 +1648,15 @@ export class BotDirector {
     if (!next || ROLES[bot.role].team !== 'crew') return;
     const st = ctx.map.tasks.find((t) => t.id === next);
     if (!st) return;
+    if (ctx.now < b.taskBreakUntil) return;
     const pos = tileCenter(st.col, st.row);
     if (this.steerDirect(ctx, bot, pos.x, pos.y, 20)) {
       b.workTimer += ctx.dt;
-      if (b.workTimer >= 2.8) {
+      if (b.workTimer >= TASK_WORK_SEC[st.kind]) {
         b.workTimer = 0;
         completeTask(ctx.state, bot.id, next);
+        // Ghosts float through walls, so a short breather keeps them from racing the living crew.
+        b.taskBreakUntil = ctx.now + this.rand(2, 5);
       }
     } else {
       b.workTimer = 0;
@@ -1740,7 +1804,8 @@ export class BotDirector {
     }
 
     this.maybeSabotage(ctx, bot, b);
-    if (bot.killCooldown <= 3 && this.doHunt(ctx, bot, b)) return;
+    const huntReady = bot.killCooldown <= 3 && ctx.now >= FIRST_HUNT_AT_SEC && ctx.now >= b.huntNotBefore;
+    if (huntReady && this.doHunt(ctx, bot, b)) return;
     if (state.activeSabotage && this.doSabotageTheatre(ctx, bot, b)) return;
     this.doFakeWork(ctx, bot, b);
   }
@@ -1885,7 +1950,7 @@ export class BotDirector {
       const mx = (bot.x + prey.x) / 2;
       const my = (bot.y + prey.y) / 2;
       const witnesses = this.witnessCount(ctx, bot, [prey.id], mx, my);
-      const disguised = bot.role === 'mimic' && bot.mimicTimer > 1.2 && bot.mimicTargetName !== prey.name;
+      const disguised = bot.role === 'mimic' && bot.mimicTimer > 1.2 && apparentIdentity(state, bot).id !== prey.id;
       if (witnesses === 0 || (disguised && b.frameIntent && witnesses <= 1)) {
         if (tryKill(state, bot.id, prey.id)) {
           if (!prey.alive) this.onBotKill(ctx, b, prey);
@@ -1927,7 +1992,7 @@ export class BotDirector {
     } else if (bot.role === 'slaughter') {
       if (bot.killCooldown <= 1 && d > T * 4 && d < T * 13 && unseen()) tryRoleAbility(state, bot.id);
     } else if (bot.role === 'mimic') {
-      const copied = bot.mimicTargetName ? state.players.find((q) => q.name === bot.mimicTargetName) : undefined;
+      const copied = mimicCopiedPlayer(state, bot);
       const sampleUsable = Boolean(copied && copied.alive && copied.id !== prey.id && !isEclipseTeam(copied.role));
       if (!sampleUsable) {
         // (Re-)sample the nearest bystander I can see: never the prey (useless frame), never an ally.
@@ -2010,6 +2075,7 @@ export class BotDirector {
       flee: null,
     };
     b.fakeTaskId = null;
+    b.huntNotBefore = ctx.now + this.rand(POST_KILL_LIE_LOW_SEC[0], POST_KILL_LIE_LOW_SEC[1]) * (1.4 - b.boldness);
     clearAgent(b.agent);
   }
 
@@ -2290,6 +2356,7 @@ export class BotDirector {
 
   private endMeeting(ctx: TickCtx): void {
     this.meeting = null;
+    let eclipseIdx = 0;
     for (const bot of ctx.state.players) {
       if (!bot.isBot) continue;
       const b = this.getBrain(bot);
@@ -2309,6 +2376,11 @@ export class BotDirector {
       for (const w of b.witnessed) w.discussed = true;
       // Bodies are cleared by the meeting: forget them.
       b.bodies.clear();
+      if (isEclipseTeam(bot.role) && bot.alive) {
+        b.huntNotBefore = ctx.now + this.rand(POST_MEETING_DELAY_SEC[0], POST_MEETING_DELAY_SEC[1]) * (1.4 - b.boldness);
+        for (let i = 0; i < eclipseIdx; i++) b.huntNotBefore += this.rand(POST_MEETING_ALLY_STAGGER_SEC[0], POST_MEETING_ALLY_STAGGER_SEC[1]);
+        eclipseIdx++;
+      }
     }
   }
 
@@ -2433,7 +2505,7 @@ export class BotDirector {
         };
       case 'morph':
         return {
-          text: `Ho visto ${name} mutare forma ${w.place}! È un Parassita.`,
+          text: `Ho visto ${name} mutare forma ${w.place}! È un Ospite dell’Eclissi.`,
           claims: [{ kind: 'witness_ability', targetId: w.actorId }],
         };
       case 'vent':
@@ -2468,20 +2540,45 @@ export class BotDirector {
     return [end - 30, end];
   }
 
-  /** Players this bot actually saw near the reported body inside the death window. */
+  /**
+   * Players this bot actually saw near the reported body inside the death window: close to the spot,
+   * in the same room as the body, or right next to the victim shortly before the death. Closest first.
+   */
   private sightingsNearBody(state: MatchState, bot: PlayerState, b: BotBrain, m: MeetingCtx, exclude: readonly string[]): string[] {
+    return this.bodySightings(state, bot, b, m, exclude).map((f) => f.id);
+  }
+
+  /** Same as sightingsNearBody, with `close` = next to the body / the victim (not just the same room). */
+  private bodySightings(
+    state: MatchState,
+    bot: PlayerState,
+    b: BotBrain,
+    m: MeetingCtx,
+    exclude: readonly string[],
+  ): { id: string; d: number; close: boolean }[] {
     const win = this.deathWindow(b, m);
     if (!m.body || !win) return [];
-    const out: string[] = [];
+    const body = m.body;
+    const nav = getMapNav(state.mapId);
+    const bodyRoom = roomIdxAt(nav, body.x, body.y);
+    const victimPts = (b.trails.get(body.victimId)?.points ?? []).filter((pt) => pt.at >= win[0] - 4 && pt.at <= win[1]);
+    const found: { id: string; d: number; close: boolean }[] = [];
     for (const [id, tr] of b.trails) {
-      if (id === bot.id || id === m.body.victimId || exclude.includes(id)) continue;
+      if (id === bot.id || id === body.victimId || exclude.includes(id)) continue;
       if (!this.aliveName(state, id)) continue;
-      const near = tr.points.some(
-        (pt) => pt.at >= win[0] && pt.at <= win[1] && Math.hypot(pt.x - m.body!.x, pt.y - m.body!.y) <= T * 6,
-      );
-      if (near) out.push(id);
+      let best = Infinity;
+      for (const pt of tr.points) {
+        if (pt.at < win[0] || pt.at > win[1]) continue;
+        const d = Math.hypot(pt.x - body.x, pt.y - body.y);
+        if (d <= T * 7) best = Math.min(best, d);
+        else if (bodyRoom >= 0 && roomIdxAt(nav, pt.x, pt.y) === bodyRoom) best = Math.min(best, T * 8);
+        else if (victimPts.some((v) => Math.abs(v.at - pt.at) <= 3 && Math.hypot(v.x - pt.x, v.y - pt.y) <= T * 5)) {
+          best = Math.min(best, T * 9);
+        }
+      }
+      if (best < Infinity) found.push({ id, d: best, close: best !== T * 8 });
     }
-    return out;
+    return found.sort((a, c) => a.d - c.d);
   }
 
   private buildCrewAgenda(ctx: TickCtx, bot: PlayerState, b: BotBrain): Statement[] {
@@ -2902,10 +2999,15 @@ export class BotDirector {
       if (/\b(sono|io sono)\s+(l'|un |l )?ingegner/.test(text)) {
         this.registerClaim(ctx, sender.id, 'engineer', sender.id, true, 1);
       }
-      for (const p of state.players) {
-        if (!p.alive || p.id === sender.id) continue;
+      // Longest names first, each match blanked out, so "Operativo 2" never also names "Operativo".
+      let rest = text;
+      const byLength = [...state.players].sort((a, c) => c.name.length - a.name.length);
+      for (const p of byLength) {
         const nm = p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (!new RegExp(`(^|[^\\p{L}\\p{N}])${nm}($|[^\\p{L}\\p{N}])`, 'u').test(text)) continue;
+        const re = new RegExp(`(^|[^\\p{L}\\p{N}])${nm}(?=$|[^\\p{L}\\p{N}])`, 'gu');
+        if (!re.test(rest)) continue;
+        rest = rest.replace(re, '$1#');
+        if (!p.alive || p.id === sender.id) continue;
         let kind: ClaimKind | null = null;
         if (/(pulit|safe|innocent|fidat|medscan|med scan|scan|con me|alibi|non è stato|non e stato)/.test(text)) kind = 'clear';
         if (/(uccis|uccide|ammazz|kill|assimil|l'ho visto|ha ucciso|omicid)/.test(text)) kind = 'witness_kill';
@@ -2948,9 +3050,11 @@ export class BotDirector {
     if (m) {
       // Bodies: proximity in the death window, people standing near the body when I found it.
       if (m.body) {
-        for (const id of this.sightingsNearBody(state, bot, b, m, [])) {
-          if (id === m.callerId && !m.autopsy) continue;
-          scores.set(id, (scores.get(id) ?? 0) + (m.autopsy ? 22 : 14));
+        for (const f of this.bodySightings(state, bot, b, m, [])) {
+          if (f.id === m.callerId && !m.autopsy) continue;
+          // Seen right by the body / with the victim weighs more than "somewhere in that room".
+          const w = m.autopsy ? 22 : f.close ? 17 : 9;
+          scores.set(f.id, (scores.get(f.id) ?? 0) + w);
         }
         const disc = [...b.bodies.values()].find((bm) => bm.victimId === m.body!.victimId);
         if (disc) for (const id of disc.nearOnDiscovery) if (scores.has(id)) scores.set(id, scores.get(id)! + 10);
@@ -2980,6 +3084,8 @@ export class BotDirector {
         if (c.targetId === bot.id) continue;
         const own = this.ownEvidence(state, bot, b, c.speakerId, now);
         let cred = Math.max(0, Math.min(1, 1 - own / 70));
+        // Hearsay: anyone may be lying, only a speaker I cleared myself is taken at full value.
+        if (!b.cleared.has(c.speakerId)) cred *= 0.75;
         if (c.human) cred *= 0.85;
         if (c.weight > 0 && b.cleared.has(c.targetId)) cred = 0;
         let w = c.weight * cred;
@@ -3014,14 +3120,22 @@ export class BotDirector {
     const ranked = [...scores.entries()].sort((a, c) => c[1] - a[1]);
     const top = ranked[0];
     const second = ranked[1]?.[1] ?? 0;
-    if (top && top[1] >= 28 && top[1] - Math.max(0, second) >= 10) return top[0];
+    // Temperament: a suspicious bot votes on thinner evidence (top 16..22, lead 4..7) than a cautious one.
+    const t = b.suspicious;
+    if (top && top[1] >= 22 - 6 * t && top[1] - Math.max(0, second) >= 7 - 3 * t) return top[0];
 
     // Bandwagon only with some personal suspicion (never on a cleared player).
     const tally = new Map<string, number>();
     for (const v of Object.values(state.meeting?.votes ?? {})) if (v !== 'skip') tally.set(v, (tally.get(v) ?? 0) + 1);
     const leader = [...tally.entries()].sort((a, c) => c[1] - a[1])[0];
     const livingCount = state.players.filter((p) => p.alive).length;
-    if (leader && leader[0] !== bot.id && leader[1] >= Math.max(2, Math.ceil(livingCount * 0.34)) && (scores.get(leader[0]) ?? 0) >= 8) {
+    if (
+      leader &&
+      leader[0] !== bot.id &&
+      !b.cleared.has(leader[0]) &&
+      leader[1] >= Math.max(3, Math.ceil(livingCount * 0.25)) &&
+      (scores.get(leader[0]) ?? 0) >= 5
+    ) {
       return leader[0];
     }
     return 'skip';

@@ -168,7 +168,33 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        flex-shrink: 0;
         animation: gatePulse 2.2s ease-in-out infinite;
+      }
+      /* Desktop (mouse / trackpad) splash: monitor icon instead of the rotate-phone one */
+      .gate-monitor {
+        width: 40px;
+        height: 28px;
+        border: 3px solid #00f5d4;
+        border-radius: 5px;
+        position: relative;
+        margin-top: -6px;
+      }
+      .gate-monitor::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: -10px;
+        width: 18px;
+        height: 3px;
+        margin-left: -9px;
+        background: #00f5d4;
+        border-radius: 2px;
+      }
+      /* Copy for the control scheme: touch by default, desktop when the primary pointer is fine */
+      body.fine-pointer .gate-touch,
+      body:not(.fine-pointer) .gate-desk {
+        display: none !important;
       }
       .gate-phone {
         width: 30px;
@@ -223,6 +249,33 @@
       #orient-enter:active {
         transform: scale(0.97);
       }
+      #orient-gate kbd {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.9em;
+        padding: 1px 7px;
+        border: 1px solid rgba(169, 189, 216, 0.6);
+        border-radius: 5px;
+        color: #e8f1ff;
+      }
+      /* Landscape phones: the column must fit in ~390 px without squashing the logo */
+      @media (max-height: 480px) {
+        #orient-gate {
+          gap: 10px;
+        }
+        .gate-eclipse {
+          width: 64px;
+          height: 64px;
+        }
+        #orient-gate h1 {
+          font-size: 1.5rem;
+        }
+        #orient-enter {
+          padding: 12px 30px;
+        }
+        #orient-apk {
+          padding: 8px 20px;
+        }
+      }
       #orient-apk {
         display: inline-block;
         margin-top: 2px;
@@ -236,6 +289,19 @@
         letter-spacing: 1px;
         color: #38ef7d;
         background: rgba(10, 38, 32, 0.92);
+      }
+      #orient-site {
+        font-family: 'Rajdhani', system-ui, sans-serif;
+        font-weight: 700;
+        font-size: 0.98rem;
+        letter-spacing: 0.5px;
+        color: #a9bdd8;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-decoration-color: rgba(0, 245, 212, 0.5);
+      }
+      #orient-site:hover {
+        color: #00f5d4;
       }
       @keyframes gateTilt {
         0%,
@@ -276,14 +342,19 @@
 
     <div id="orient-gate" aria-live="polite">
       <div class="gate-eclipse" aria-hidden="true">
-        <div class="gate-phone"></div>
+        <div class="gate-phone gate-touch"></div>
+        <div class="gate-monitor gate-desk"></div>
       </div>
       <h1>ECLIPSE PROTOCOL</h1>
-      <p>Modalità panoramica automatica Full HD. Tocca per entrare in orizzontale e attivare l'audio.</p>
-      <button type="button" id="orient-enter">TOCCA PER ENTRARE</button>
-      <a id="orient-apk" href="./downloads/eclipse-protocol.apk" download="eclipse-protocol.apk">
+      <p class="gate-touch">Tocca per giocare a schermo intero con l'audio.</p>
+      <p class="gate-desk">Clicca o premi <kbd>Invio</kbd> per giocare con l'audio.</p>
+      <button type="button" id="orient-enter">
+        <span class="gate-touch">TOCCA PER ENTRARE</span><span class="gate-desk">CLICCA PER ENTRARE</span>
+      </button>
+      <a id="orient-apk" class="gate-touch" href="./downloads/eclipse-protocol.apk" download="eclipse-protocol.apk">
         ⬇ SCARICA APP ANDROID (.APK)
       </a>
+      <a id="orient-site" href="./presentazione/">Scopri il gioco →</a>
     </div>
 
     <div id="viewport-stage">

@@ -16,7 +16,7 @@ export const PATCH_NOTES: readonly PatchNote[] = [
       'Porte blindate 3D con pannelli scorrevoli e spie di stato',
       'Meno lag: un unico atlante di sprite, nebbia della visione morbida e particelle a zero allocazioni',
       'Bot più intelligenti: navigazione fluida a 8 direzioni, testimoni reali di uccisioni, condotti e MedScan, autopsie del Medico in chat',
-      'Parassiti più astuti (trappole con le porte, niente abilità davanti ai testimoni) e voti basati sulle prove',
+      'Ospiti dell’Eclissi più astuti (trappole con le porte, niente abilità davanti ai testimoni) e voti basati sulle prove',
       'Interfaccia ridisegnata: Menu, Armeria, Lobby con miniature delle mappe, Riunione e HUD con icone vettoriali e pulsanti radiali',
       'Chat vocale di prossimità sistemata: ora tutti si sentono con tutti; si attiva da Opzioni → Chat Vocale di Prossimità',
       'Multiplayer aggiornato al protocollo v3: aggiorna gioco e APK per giocare insieme',

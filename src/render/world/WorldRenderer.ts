@@ -21,6 +21,7 @@ import {
   computeWindowSpans,
   type OccluderSpan,
 } from './WorldBake';
+import { addStaticCanvasTexture } from '../canvasTexture';
 
 export type { AnimatedWorldItem } from './WorldAnim';
 
@@ -70,7 +71,7 @@ export type BuiltWorld = {
 /* ------------------------------------------------------------------ */
 
 const TEX_PREFIX = 'w3d_';
-const BAKE_VERSION = 4;
+const BAKE_VERSION = 5;
 const CHUNK = 2048;
 const CHUNK_OVERLAP = 2;
 const PROP_PAD = 14;
@@ -281,7 +282,7 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
       if (scene.textures.exists(ch.key)) continue;
       const { canvas, ctx } = makeCanvas(ch.w, ch.h);
       ctx.drawImage(full, ch.x, ch.y, ch.w, ch.h, 0, 0, ch.w, ch.h);
-      scene.textures.addCanvas(ch.key, canvas)?.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      addStaticCanvasTexture(scene, ch.key, canvas)?.setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
     full.width = 1;
     full.height = 1;
@@ -361,7 +362,7 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
       drawPropBody(ctx, c.prop, theme);
       ctx.restore();
     }
-    const tex = scene.textures.addCanvas(key, canvas);
+    const tex = addStaticCanvasTexture(scene, key, canvas);
     if (tex) {
       tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
       for (const c of cells) if (c.page === page) tex.add(`p${c.idx}`, 0, c.x, c.y, c.w, c.h);
@@ -432,6 +433,9 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
   for (const t of map.tasks) {
     const pos = tileCenter(t.col, t.row);
     const marker = makeWorldBadge(scene, pos.x, pos.y - 8, 0xffb703, '!');
+    // Anchored to the console's own depth (not the overlay band), so an operative standing in front
+    // of the console covers the badge instead of having a '!' painted over their head.
+    marker.setDepth(depthForBase(pos.y + T * 0.5) + 0.01);
     marker.setVisible(false);
     taskMarkers.set(t.id, marker);
     created.push(marker);
@@ -449,6 +453,7 @@ export function buildWorld(scene: Phaser.Scene, map: MapDef): BuiltWorld {
   created.push(surveillanceMarker);
   const emPos = tileCenter(map.emergencyPos[0], map.emergencyPos[1]);
   const emergencyMarker = makeWorldBadge(scene, emPos.x, emPos.y - 14, 0xff2a6d, '★');
+  emergencyMarker.setDepth(depthForBase(emPos.y + T * 0.5) + 0.01);
   created.push(emergencyMarker);
 
   // ---- seasonal lanterns (Halloween pumpkins / winter frost lanterns) ----

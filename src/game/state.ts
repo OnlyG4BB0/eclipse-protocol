@@ -32,6 +32,8 @@ export type PlayerState = {
   cloakTimer: number;
   mimicTargetLook: SuitLook | null;
   mimicTargetName: string | null;
+  /** Id of the player whose genome the Mutaforma copied (names are display-only). */
+  mimicTargetId: string | null;
   mimicTimer: number;
   overdriveTimer: number;
   trackerTimer: number;

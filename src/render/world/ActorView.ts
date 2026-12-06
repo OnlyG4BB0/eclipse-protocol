@@ -15,6 +15,20 @@ const SHADOW_H = 12;
 const GLOW_W = 26;
 const GLOW_H = 16;
 
+/**
+ * Name tags, role badges and emote bubbles live in their own container ABOVE the fog of war
+ * (Lighting2D fog 450, blackout tint 460): the shadow wedges of nearby walls must never slice the
+ * local player's label. Only actors that pass the vision test are rendered at all, so this reveals
+ * nothing the player could not already see.
+ */
+export const ACTOR_LABEL_DEPTH = 466;
+
+/** World-space box of an actor's label stack (name + badge), before any declutter offset. */
+export type LabelBox = { x: number; top: number; bottom: number; halfW: number };
+
+const NAME_Y = -66;
+const BADGE_Y = -82;
+
 const NAME_COLOR_ALLY = '#ff4d7d';
 const NAME_COLOR_SELF = '#00f5d4';
 const NAME_COLOR_OTHER = '#f1f5f9';
@@ -27,6 +41,8 @@ const NAME_COLOR_OTHER = '#f1f5f9';
  */
 export class ActorView {
   readonly root: Phaser.GameObjects.Container;
+  /** Text overlays (name, badge, emote) drawn above the fog; follows `root` every frame. */
+  private readonly labels: Phaser.GameObjects.Container;
   /** Frame stamp written by the owner to detect views whose actor disappeared. */
   seenStamp = 0;
 
@@ -63,6 +79,9 @@ export class ActorView {
   private stepTimer = 0;
   private noteTimer = 0;
   private phaseT = Math.random() * 10;
+  /** Vertical declutter offset of the label stack (eased; set by MatchScene each frame). */
+  private labelOffset = 0;
+  private labelOnTop = false;
 
   constructor(scene: Phaser.Scene, initialLook: SuitLook, name: string, fx?: ParticlePool) {
     this.scene = scene;
@@ -101,7 +120,7 @@ export class ActorView {
       .setScale(SPRITE_WORLD_SCALE);
 
     this.nameLabel = scene.add
-      .text(0, -66, name, {
+      .text(0, NAME_Y, name, {
         fontFamily: UITheme.fontBody,
         fontSize: '14px',
         fontStyle: '700',
@@ -114,7 +133,7 @@ export class ActorView {
     this.nameColor = NAME_COLOR_OTHER;
 
     this.badgeLabel = scene.add
-      .text(0, -82, '', {
+      .text(0, BADGE_Y, '', {
         fontFamily: UITheme.fontMono,
         fontSize: '10px',
         fontStyle: '700',
@@ -147,10 +166,10 @@ export class ActorView {
       this.sprite,
       this.shieldRing,
       this.shieldOrb,
-      this.nameLabel,
-      this.badgeLabel,
-      this.emoteBubble,
     ]);
+    this.labels = scene.add
+      .container(0, 0, [this.nameLabel, this.badgeLabel, this.emoteBubble])
+      .setDepth(ACTOR_LABEL_DEPTH);
   }
 
   private visorColor(l: SuitLook): number {
@@ -361,8 +380,20 @@ export class ActorView {
     }
 
     const shouldRender = visible && (!actor.inVent || this.ventTweening);
+    const labels = this.labels;
     if (root.visible !== shouldRender) root.setVisible(shouldRender);
-    if (!shouldRender) return;
+    if (labels.visible !== shouldRender) labels.setVisible(shouldRender);
+    if (!shouldRender) {
+      this.labelOffset = 0;
+      return;
+    }
+    // The local player's name is always drawn above everyone else's.
+    if (isLocal !== this.labelOnTop) {
+      this.labelOnTop = isLocal;
+      labels.setDepth(ACTOR_LABEL_DEPTH + (isLocal ? 0.5 : 0));
+    }
+    labels.x = root.x;
+    labels.y = root.y + this.labelOffset;
 
     // Facing flip with subtle springy turn squash
     if (actor.facing !== this.lastFacing) {
@@ -376,6 +407,7 @@ export class ActorView {
     if (!actor.alive) {
       this.playAnim('ghost');
       root.alpha = 0.52;
+      labels.alpha = 0.52;
       this.shadow.visible = false;
       this.sprite.rotation = 0;
       this.sprite.y = Math.sin(this.phaseT * 3.4) * 4 - 4;
@@ -388,6 +420,8 @@ export class ActorView {
 
     this.shadow.visible = !actor.cloaked;
     root.alpha = actor.cloaked ? 0.32 : 1;
+    // Vent dive: the tag fades with the sprite instead of floating over an empty hatch.
+    labels.alpha = root.alpha * (this.ventTweening ? this.sprite.alpha : 1);
 
     // Orbiting Quantum Guardian Shield visual
     this.shieldRing.visible = actor.shieldedVisible;
@@ -449,8 +483,34 @@ export class ActorView {
     }
   }
 
+  /** Writes the label stack's world box into `out` (no allocation). False when labels are hidden. */
+  labelBox(out: LabelBox): boolean {
+    if (!this.labels.visible || this.labels.alpha <= 0.05) return false;
+    const name = this.nameLabel;
+    let top = NAME_Y - name.height;
+    let halfW = name.width * 0.5;
+    if (this.badgeLabel.visible) {
+      top = Math.min(top, BADGE_Y - this.badgeLabel.height);
+      halfW = Math.max(halfW, this.badgeLabel.width * 0.5);
+    }
+    out.x = this.root.x;
+    out.top = this.root.y + top;
+    out.bottom = this.root.y + NAME_Y;
+    out.halfW = halfW;
+    return true;
+  }
+
+  /** Eases the label stack towards a vertical offset chosen by the scene's declutter pass. */
+  setLabelOffset(target: number, dt: number): void {
+    const k = Math.min(1, dt * 14);
+    this.labelOffset += (target - this.labelOffset) * k;
+    if (Math.abs(target - this.labelOffset) < 0.25) this.labelOffset = target;
+    this.labels.y = this.root.y + this.labelOffset;
+  }
+
   destroy(): void {
     this.scene.tweens.killTweensOf(this.sprite);
     this.root.destroy(true);
+    this.labels.destroy(true);
   }
 }

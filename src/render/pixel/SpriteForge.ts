@@ -3,6 +3,7 @@ import { SPRITE_H, SPRITE_W } from '../../config';
 import { getSuitColor, getVisorColor, type SuitColorDef, type VisorColorDef } from '../../content/cosmetics';
 import type { SuitLook } from '../../types';
 import { ShelfPacker, type AtlasRect } from './atlasLayout';
+import { addStaticCanvasTexture } from '../canvasTexture';
 
 const OUTLINE = '#080b14';
 
@@ -997,6 +998,37 @@ function createSharedTexture(
   return tex;
 }
 
+/**
+ * Safety net against unbounded atlas growth: once more than `maxPages` pages exist, drops every
+ * operative texture, page and animation so looks are regenerated on demand. Only call this from a
+ * scene that has no live operative sprites yet (MenuScene.create, before it builds anything), and
+ * with every other scene that shows operatives stopped. Returns true when it reset the atlas.
+ */
+export function resetOperativeAtlasIfLarge(scene: Phaser.Scene, maxPages = 8): boolean {
+  const mgr = scene.textures;
+  const state = atlasStates.get(mgr);
+  if (!state || state.pages.length <= maxPages) return false;
+  for (const other of scene.scene.manager.getScenes(true)) {
+    if (other !== scene && other.sys.settings.key !== 'MenuScene') return false;
+  }
+  const list = mgr.list as Record<string, Phaser.Textures.Texture>;
+  // Look and compatibility textures only borrow a page's TextureSource: unregister them without
+  // destroying it, then destroy each page once (which frees the shared GL texture).
+  for (const key of Object.keys(list)) {
+    if (key.startsWith('op_')) delete list[key];
+  }
+  for (const page of state.pages) {
+    if (mgr.exists(page.key)) mgr.remove(page.key);
+  }
+  state.pages.length = 0;
+  state.flushQueued = false;
+  const anims = scene.anims as unknown as { anims: Phaser.Structs.Map<string, Phaser.Animations.Animation> };
+  for (const key of anims.anims.keys()) {
+    if (key.startsWith('op_')) scene.anims.remove(key);
+  }
+  return true;
+}
+
 /** Stable texture key for a look (also the prefix of its animation keys). */
 export function operativeLookKey(look: SuitLook): string {
   return `op_${look.suit}_${look.pattern}_${look.visor}_${look.helmet}_${look.neck}_${look.hand}_${look.back}`;
@@ -1110,7 +1142,7 @@ function registerCanvasTexture(
   filter: Phaser.Textures.FilterMode = Phaser.Textures.FilterMode.NEAREST,
 ): void {
   if (scene.textures.exists(key)) return;
-  const tex = scene.textures.addCanvas(key, canvas);
+  const tex = addStaticCanvasTexture(scene, key, canvas);
   tex?.setFilter(filter);
 }
 
@@ -1125,7 +1157,7 @@ function softCanvas(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) 
 
 /**
  * Creates the shared prop / particle textures (idempotent per key):
- * fx_pixel, fx_spark, fx_bubble, fx_soft (radial glow), fx_ring (shockwave ring),
+ * fx_pixel, fx_spark, fx_bubble, fx_soft (radial glow), fx_lamp (flat light disc), fx_ring (shockwave ring),
  * fx_shadow (soft contact shadow), fx_note (music note), prop_vent_*, prop_cam_*.
  */
 export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
@@ -1164,6 +1196,20 @@ export function ensureSharedWorldTextures(scene: Phaser.Scene): void {
       ctx.fillRect(0, 0, 64, 64);
     });
     registerCanvasTexture(scene, 'fx_soft', c, LINEAR);
+  }
+
+  if (!has('fx_lamp')) {
+    // Broad, flat-topped light disc (the personal light in Lighting2D): even inside, soft rim.
+    const c = softCanvas(128, 128, (ctx) => {
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0.82)');
+      g.addColorStop(0.78, 'rgba(255,255,255,0.32)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+    });
+    registerCanvasTexture(scene, 'fx_lamp', c, LINEAR);
   }
 
   if (!has('fx_ring')) {

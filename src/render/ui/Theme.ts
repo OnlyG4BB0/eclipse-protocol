@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { compactTouchMul, isCompactScreen, isTouchUi, uiFontSize } from '../viewport';
 import { addIcon, type IconName } from './Icons';
 
 /**
@@ -150,7 +151,7 @@ export function uiText(
   const { size, ...rest } = overrides;
   const style: Phaser.Types.GameObjects.Text.TextStyle = {
     fontFamily: spec.family,
-    fontSize: `${size ?? spec.size}px`,
+    fontSize: `${uiFontSize(size ?? spec.size)}px`,
     fontStyle: spec.weight,
     color: role === 'label' || role === 'caption' ? Css.textMuted : Css.textPrimary,
     resolution: TEXT_RES,
@@ -347,7 +348,7 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
   renderState(false, false);
   const children: Phaser.GameObjects.GameObject[] = [bg];
 
-  const fontSize = opts.fontSize ?? 22;
+  const fontSize = uiFontSize(opts.fontSize ?? 22);
   const leftAlign = opts.align === 'left';
   const iconSize = Math.round(Math.min(h * 0.46, fontSize * 1.35));
   const hasLabel = opts.label.length > 0;
@@ -369,7 +370,7 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
     sub = scene.add
       .text(0, h * 0.2, opts.sublabel, {
         fontFamily: UITheme.fontBody,
-        fontSize: `${Math.max(15, Math.round(fontSize * 0.74))}px`,
+        fontSize: `${uiFontSize(Math.max(15, Math.round((opts.fontSize ?? 22) * 0.74)))}px`,
         fontStyle: '600',
         color: variant === 'primary' ? 'rgba(5,7,15,0.78)' : Css.textMuted,
         resolution: TEXT_RES,
@@ -393,7 +394,14 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
 
   // Layout: icon + label group centred (or left aligned with padding)
   const gap = hasLabel && icon ? Math.round(iconSize * 0.45) : 0;
-  const textW = Math.max(mainText.width, sub?.width ?? 0);
+  // Long labels (or the enlarged phone font) shrink to fit instead of spilling out of the button;
+  // label and sub-label are fitted separately so a long title never shrinks a short caption.
+  const avail = w - (leftAlign ? (variant === 'default' ? 40 : 34) : 28) - (icon ? iconSize + gap : 0);
+  if (hasLabel && avail > 0) {
+    if (mainText.width > avail) mainText.setScale(avail / mainText.width);
+    if (sub && sub.width > avail) sub.setScale(avail / sub.width);
+  }
+  const textW = Math.max(mainText.displayWidth, sub?.displayWidth ?? 0);
   const groupW = (icon ? iconSize : 0) + gap + (hasLabel ? textW : 0);
   const startX = leftAlign ? -w / 2 + (variant === 'default' ? 22 : 18) : -groupW / 2;
   if (icon) {
@@ -409,7 +417,11 @@ export function createSciFiButton(scene: Phaser.Scene, opts: SciFiButtonOptions)
     sub?.setX(cx);
   }
 
-  const hit = scene.add.rectangle(0, 0, w, h, 0xffffff, 0);
+  // Phones: the 1080p layout is shown at ~36%, so the hit area reaches past the drawn edge.
+  const compact = isCompactScreen();
+  const hitW = compact ? w + 16 : w;
+  const hitH = compact ? Math.max(h, Math.min(h + 32, 124)) : h; // +16 per side: never into a neighbour
+  const hit = scene.add.rectangle(0, 0, hitW, hitH, 0xffffff, 0);
   if (!disabled) hit.setInteractive({ useHandCursor: true });
   children.push(hit);
 
@@ -507,7 +519,7 @@ export function createIconButton(
     const tip = scene.add
       .text(0, r + 14, opts.tooltip, {
         fontFamily: UITheme.fontMono,
-        fontSize: '13px',
+        fontSize: `${uiFontSize(13)}px`,
         fontStyle: '700',
         color: Css.textMuted,
         resolution: TEXT_RES,
@@ -535,9 +547,11 @@ export function createIconButton(
       .setOrigin(0.5);
     kids.push(bg2, bt);
   }
+  // Invisible hit circle: at least ~120 game px (≈44 CSS px) on phones, the visual stays small.
+  const hitD = Math.max(size + 12, isCompactScreen() ? Math.min(120, size * 1.7) : 0);
   const hit = scene.add
-    .zone(0, 0, size + 12, size + 12)
-    .setInteractive(new Phaser.Geom.Circle((size + 12) / 2, (size + 12) / 2, r + 6), Phaser.Geom.Circle.Contains);
+    .zone(0, 0, hitD, hitD)
+    .setInteractive(new Phaser.Geom.Circle(hitD / 2, hitD / 2, hitD / 2), Phaser.Geom.Circle.Contains);
   if (hit.input) hit.input.cursor = 'pointer';
   kids.push(hit);
   const c = scene.add.container(opts.x, opts.y, kids);
@@ -570,7 +584,7 @@ export function createChip(
   opts: { accent?: number; icon?: IconName; filled?: boolean; size?: number; textColor?: string } = {},
 ): Phaser.GameObjects.Container {
   const accent = opts.accent ?? Colors.primary;
-  const fs = opts.size ?? 14;
+  const fs = uiFontSize(opts.size ?? 14);
   const h = Math.round(fs * 2);
   const txt = scene.add
     .text(0, 0, label.toUpperCase(), {
@@ -660,4 +674,30 @@ export function goToScene(scene: Phaser.Scene, key: string, data?: object, durat
     scene.scene.start(key, data);
   });
   cam.fadeOut(duration, 5, 7, 15);
+}
+
+/**
+ * Close button for modal panels, right-aligned at `rightX`: an "ESC" key cap with a keyboard,
+ * an icon + "CHIUDI" on touch (no keyboard there).
+ */
+export function createModalCloseButton(
+  scene: Phaser.Scene,
+  rightX: number,
+  y: number,
+  onClick: () => void,
+  accent: number = UITheme.borderCrimson,
+): Phaser.GameObjects.Container {
+  const touch = isTouchUi();
+  const w = touch ? Math.round(168 * Math.min(1.15, compactTouchMul())) : 96;
+  return createSciFiButton(scene, {
+    x: rightX - w / 2,
+    y,
+    w,
+    h: 54,
+    label: touch ? 'CHIUDI' : 'ESC',
+    ...(touch ? { icon: 'close' as const } : {}),
+    accent,
+    fontSize: touch ? 17 : 18,
+    onClick,
+  });
 }

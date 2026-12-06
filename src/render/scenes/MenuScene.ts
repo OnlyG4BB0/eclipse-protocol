@@ -6,6 +6,7 @@ import { COLLAB_PRESETS, randomLook, SUIT_COLORS } from '../../content/cosmetics
 import { MAP_LIST } from '../../content/maps';
 import { getActiveSeason, seasonLabel } from '../../content/season';
 import { GameSession } from '../../net/session';
+import { resetOperativeAtlasIfLarge } from '../pixel/SpriteForge';
 import { addIcon } from '../ui/Icons';
 import { addOperativeSprite } from '../ui/OperativePreview';
 import {
@@ -25,7 +26,7 @@ import {
   uiText,
   UITheme,
 } from '../ui/Theme';
-import { isNativeApp, isTouchDevice, positionOverlayInput } from '../viewport';
+import { bindSceneRelayout, isCompactScreen, isNativeApp, isPrimaryTouch, positionOverlayInput } from '../viewport';
 
 export class MenuScene extends Phaser.Scene {
   private modalContainer: Phaser.GameObjects.Container | null = null;
@@ -43,6 +44,7 @@ export class MenuScene extends Phaser.Scene {
     this.walkers = [];
     this.busy = false;
     this.clearModal();
+    resetOperativeAtlasIfLarge(this);
     fadeInScene(this);
 
     const unlockAudio = (): void => {
@@ -62,9 +64,8 @@ export class MenuScene extends Phaser.Scene {
     }
 
     this.input.keyboard?.on('keydown-ESC', this.onEsc, this);
-    this.scale.on('resize', this.onResize, this);
+    bindSceneRelayout(this, () => this.onResize());
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.scale.off('resize', this.onResize, this);
       this.input.keyboard?.off('keydown-ESC', this.onEsc, this);
       this.clearModal();
     });
@@ -150,23 +151,30 @@ export class MenuScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
-    const { sprite: lurker } = addOperativeSprite(
-      this,
-      eclipseX,
-      eclipseY + 18,
-      {
-        suit: SUIT_COLORS[1]!.id,
-        pattern: 'none',
-        visor: 'crimson',
-        helmet: 'none',
-        neck: 'none',
-        hand: 'none',
-        back: 'eva',
-      },
-      'parasite',
-      4.0,
-    );
-    lurker.setOrigin(0.5, 0.5).setTint(0x1f0524).setAlpha(0.78);
+    const lurkerLook = {
+      suit: SUIT_COLORS[1]!.id,
+      pattern: 'none',
+      visor: 'crimson',
+      helmet: 'none',
+      neck: 'none',
+      hand: 'none',
+      back: 'eva',
+    } as const;
+    // The Eclipse figure is the hero visual of the menu: a lit core behind it, a glowing rim (larger
+    // additive silhouette) and a lighter body tint so it reads on the dark disc instead of vanishing.
+    const core = this.add.circle(eclipseX, eclipseY + 10, 150, coronaCol, 0.16).setBlendMode(Phaser.BlendModes.ADD);
+    const { sprite: rim } = addOperativeSprite(this, eclipseX, eclipseY + 18, lurkerLook, 'parasite', 4.24);
+    rim.setOrigin(0.5, 0.5).setTintFill(coronaCol).setAlpha(0.5).setBlendMode(Phaser.BlendModes.ADD);
+    const { sprite: lurker } = addOperativeSprite(this, eclipseX, eclipseY + 18, lurkerLook, 'parasite', 4.0);
+    lurker.setOrigin(0.5, 0.5).setTint(0xc04a78).setAlpha(0.96);
+    this.tweens.add({
+      targets: [rim, core],
+      alpha: { from: 0.32, to: 0.62 },
+      duration: 1800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
 
     // 3. Patrol deck with the player + collab cosplay squad
     const deckY = h - 108;
@@ -340,7 +348,7 @@ export class MenuScene extends Phaser.Scene {
         y: ctaY + 306,
         w: colW,
         h: 62,
-        label: isTouchDevice() ? 'SCARICA APP ANDROID (.APK)' : 'SCARICA APK PER TELEFONO',
+        label: isPrimaryTouch() ? 'SCARICA APP ANDROID (.APK)' : 'SCARICA APK PER TELEFONO',
         icon: 'download',
         variant: 'ghost',
         accent: Colors.success,
@@ -372,7 +380,7 @@ export class MenuScene extends Phaser.Scene {
 
     // —— Right: player identity card under the eclipse ——
     const prefs = loadPrefs();
-    const cardW = 460;
+    const cardW = isCompactScreen() ? 580 : 460;
     const cardH = 124;
     const cardX = eclipseX - cardW / 2;
     const cardY = eclipseY + 244;
@@ -392,6 +400,9 @@ export class MenuScene extends Phaser.Scene {
       season !== 'none' ? `Evento: ${seasonLabel(season)}` : 'Tuta EVA · Pronto',
       { accent: season !== 'none' ? Colors.warning : Colors.success, icon: season !== 'none' ? 'star' : 'check', size: 13 },
     );
+    const chipMax = cardW - 132 - 64;
+    if (chip.width > chipMax) chip.setScale(chipMax / chip.width);
+    if (nameTxt.width > chipMax) nameTxt.setScale(chipMax / nameTxt.width);
     const editIc = addIcon(this, cardX + cardW - 36, cardY + cardH / 2, 'chevronRight', 26, Colors.textMuted);
     const hit = this.add
       .rectangle(cardX + cardW / 2, cardY + cardH / 2, cardW, cardH, 0xffffff, 0)
@@ -417,7 +428,9 @@ export class MenuScene extends Phaser.Scene {
     popIn(this, card, 420);
 
     // —— Top-right utilities ——
-    let tx = w - 64;
+    // phones: the enlarged captions under the icons need more room
+    const compact = isCompactScreen();
+    let tx = w - (compact ? 92 : 64);
     createIconButton(this, {
       x: tx,
       y: 64,
@@ -430,7 +443,7 @@ export class MenuScene extends Phaser.Scene {
         this.scene.restart();
       },
     });
-    tx -= 84;
+    tx -= compact ? 150 : 84;
     if (!isNativeApp()) {
       createIconButton(this, {
         x: tx,
@@ -440,8 +453,8 @@ export class MenuScene extends Phaser.Scene {
         tooltip: 'SCHERMO',
         onClick: () => {
           SoundEngine.playSfx('ui_click');
-          if (document.fullscreenElement) void document.exitFullscreen?.();
-          else void document.documentElement.requestFullscreen?.();
+          if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
+          else void document.documentElement.requestFullscreen?.()?.catch(() => undefined);
         },
       });
     }

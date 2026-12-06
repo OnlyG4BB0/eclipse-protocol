@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
 import { getSuitColor } from '../../content/cosmetics';
 import type { PublicActorView, PublicSnapshot } from '../../game/state';
-import { positionOverlayInput } from '../viewport';
+import { isTouchUi, positionOverlayInput } from '../viewport';
 import { addIcon, setIcon, type IconName } from './Icons';
 import { addOperativeSprite } from './OperativePreview';
 import {
@@ -11,6 +11,7 @@ import {
   createIconButton,
   createSciFiButton,
   Css,
+  cssHex,
   drawCard,
   drawSciFiPanel,
   hexToNum,
@@ -21,6 +22,24 @@ import {
 } from './Theme';
 
 type MeetingInfo = NonNullable<PublicSnapshot['meeting']>;
+type ChatCard = { node: Phaser.GameObjects.Container; h: number };
+
+/** Relative luminance (0..1) of a 0xRRGGBB colour. */
+function luminance(color: number): number {
+  const ch = (v: number): number => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch((color >> 16) & 0xff) + 0.7152 * ch((color >> 8) & 0xff) + 0.0722 * ch(color & 0xff);
+}
+
+/** Lightens a suit colour until it reads (>= 4.5:1) on the dark chat card. */
+export function readableOnDark(css: string, bg = 0x0d1526): string {
+  let c = hexToNum(css);
+  const lb = luminance(bg);
+  for (let i = 0; i < 8 && (luminance(c) + 0.05) / (lb + 0.05) < 4.5; i++) c = mixColor(c, 0xffffff, 0.25);
+  return cssHex(c);
+}
 
 export class MeetingOverlay {
   private readonly scene: Phaser.Scene;
@@ -41,6 +60,10 @@ export class MeetingOverlay {
   private lastHeaderKey = '';
   private phaseTotal = 1;
   private frame = { mx: 0, my: 0, mw: 0, mh: 0, leftW: 0, rightX: 0, rightW: 0 };
+  /** Chat message cards by message id: only new messages are built, the rest are just moved. */
+  private chatCards = new Map<string, ChatCard>();
+  private chatEmpty: Phaser.GameObjects.Text | null = null;
+  private chatInputHidden = false;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -52,6 +75,19 @@ export class MeetingOverlay {
 
   hasFocusedChat(): boolean {
     return this.inputEl !== null && document.activeElement === this.inputEl;
+  }
+
+  /**
+   * Hides the DOM chat field (it lives above the canvas, so it would draw over the ejection / result
+   * cutscene and every overlay) and restores it afterwards.
+   */
+  setChatInputHidden(hidden: boolean): void {
+    this.chatInputHidden = hidden;
+    const input = this.inputEl;
+    if (!input) return;
+    if (hidden && document.activeElement === input) input.blur();
+    input.style.visibility = hidden ? 'hidden' : '';
+    input.disabled = hidden;
   }
 
   close(): void {
@@ -66,6 +102,8 @@ export class MeetingOverlay {
       this.phaseIcon = null;
       this.subtitleText = null;
     }
+    this.chatCards.clear();
+    this.chatEmpty = null;
     if (this.inputEl) {
       this.inputEl.remove();
       this.inputEl = null;
@@ -137,6 +175,11 @@ export class MeetingOverlay {
       m.phase === 'discuss' ? 'DISCUSSIONE · VOTO TRA' : m.phase === 'vote' ? 'VOTAZIONE ATTIVA' : 'ESITO DELLA VOTAZIONE';
     this.phaseText?.setText(phaseLabel).setColor(phaseColor);
     this.timerText?.setText(m.phase === 'result' ? '—' : `${sec}s`).setColor(phaseColor);
+    if (this.phaseText && this.timerText) {
+      // the label must stop before the countdown (phone font sizes made them overlap)
+      const maxW = 400 - 64 - 20 - this.timerText.displayWidth - 14;
+      this.phaseText.setScale(this.phaseText.width > maxW ? maxW / this.phaseText.width : 1);
+    }
     const icon: IconName = m.phase === 'vote' ? 'vote' : m.phase === 'discuss' ? 'chat' : 'clock';
     if (this.phaseIcon && this.phaseIcon.getData('icon') !== icon) {
       this.phaseIcon.setData('icon', icon);
@@ -246,7 +289,9 @@ export class MeetingOverlay {
       const input = document.createElement('input');
       input.type = 'text';
       input.maxLength = 120;
-      input.placeholder = 'Scrivi rapporto o sospetto e premi Invio...';
+      input.placeholder = isTouchUi() ? 'Scrivi un sospetto…' : 'Scrivi un sospetto e premi Invio…';
+      input.enterKeyHint = 'send';
+      input.autocomplete = 'off';
       input.className = 'eclipse-input interactive';
       input.style.fontSize = 'clamp(13px, 2.2vmin, 20px)';
 
@@ -262,6 +307,7 @@ export class MeetingOverlay {
       overlayRoot.appendChild(input);
       positionOverlayInput(input, rightX + 16, inputY, rightW - 32 - sendSize - Space.sm, 60, this.scene);
       this.inputEl = input;
+      if (this.chatInputHidden) this.setChatInputHidden(true);
     }
 
     const sendBtn = createIconButton(this.scene, {
@@ -368,7 +414,9 @@ export class MeetingOverlay {
         kids.push(addIcon(this.scene, cx + 78, cy + 22, 'check', 15, Colors.void));
       }
       if (ally) {
-        kids.push(createChip(this.scene, cx + cardW - 108, cy + 22, 'Alleato', { accent: Colors.danger, size: 11 }));
+        const allyChip = createChip(this.scene, 0, cy + 22, 'Alleato', { accent: Colors.danger, size: 11 });
+        allyChip.setX(cx + cardW - 12 - allyChip.width); // right-aligned inside the card
+        kids.push(allyChip);
       } else if (isMe) {
         kids.push(uiText(this.scene, cx + cardW - 16, cy + 12, 'TU', 'caption', { color: Css.primary, size: 12 }).setOrigin(1, 0));
       }
@@ -501,8 +549,8 @@ export class MeetingOverlay {
   }
 
   private rebuildChat(snap: PublicSnapshot): void {
-    if (!this.chatLayer) return;
-    this.chatLayer.removeAll(true);
+    const layer = this.chatLayer;
+    if (!layer) return;
     const { my, mh, rightX, rightW } = this.frame;
     const top = my + 150 + 68;
     const bottom = my + mh - 36 - 16 - 60 - Space.md;
@@ -510,50 +558,70 @@ export class MeetingOverlay {
     const innerW = rightW - 32;
 
     if (snap.chat.length === 0) {
-      this.chatLayer.add(
-        uiText(this.scene, rightX + rightW / 2, (top + bottom) / 2, 'Nessun messaggio.\nCondividi i tuoi sospetti!', 'bodySm', {
+      if (!this.chatEmpty) {
+        const emptyMsg = 'Nessun messaggio.\nCondividi i tuoi sospetti!';
+        this.chatEmpty = uiText(this.scene, rightX + rightW / 2, (top + bottom) / 2, emptyMsg, 'bodySm', {
           color: Css.textDim,
           align: 'center',
-        }).setOrigin(0.5),
-      );
+        }).setOrigin(0.5);
+        layer.add(this.chatEmpty);
+      }
       return;
     }
+    if (this.chatEmpty) {
+      this.chatEmpty.destroy();
+      this.chatEmpty = null;
+    }
 
+    // Lay out from the newest message upwards; build cards only for messages not seen before.
+    const keep = new Set<string>();
     let y = bottom;
     for (let i = snap.chat.length - 1; i >= 0 && y > top; i--) {
       const msg = snap.chat[i]!;
-      const suit = getSuitColor(msg.suitId);
-      const mine = msg.senderId === snap.meId;
-      const sender = uiText(this.scene, 0, 0, `${msg.ghostOnly ? '[SPETTRO] ' : ''}${msg.senderName}`, 'caption', {
-        size: 15,
-        fontStyle: '700',
-        color: suit.highlight,
-      });
-      const content = uiText(this.scene, 0, 0, msg.text, 'bodySm', {
-        size: 21,
-        color: msg.ghostOnly ? '#94a3b8' : Css.textPrimary,
-        wordWrap: { width: innerW - 40 },
-      });
-      const bh = 14 + sender.height + 4 + content.height + 12;
-      const by = y - bh;
-      if (by < top) {
-        sender.destroy();
-        content.destroy();
-        break;
+      let card = this.chatCards.get(msg.id);
+      if (!card) {
+        card = this.buildChatCard(msg, msg.senderId === snap.meId, innerW);
+        this.chatCards.set(msg.id, card);
+        layer.add(card.node);
       }
-      const g = this.scene.add.graphics();
-      drawCard(g, innerX, by, innerW, bh, {
-        fill: mine ? mixColor(0x0b1222, Colors.primary, 0.08) : msg.ghostOnly ? 0x0a0d16 : 0x0d1526,
-        stroke: mine ? mixColor(Colors.line, Colors.primary, 0.5) : Colors.line,
-        strokeWidth: 1,
-        radius: 10,
-      });
-      g.fillStyle(hexToNum(suit.primary), 1);
-      g.fillRoundedRect(innerX + 8, by + 12, 4, bh - 24, 2);
-      sender.setPosition(innerX + 22, by + 10);
-      content.setPosition(innerX + 22, by + 14 + sender.height);
-      this.chatLayer.add([g, sender, content]);
+      const by = y - card.h;
+      if (by < top) break;
+      card.node.setPosition(innerX, by).setVisible(true);
+      keep.add(msg.id);
       y = by - Space.xs;
     }
+    for (const [id, card] of this.chatCards) {
+      if (keep.has(id)) continue;
+      card.node.destroy(true);
+      this.chatCards.delete(id);
+    }
+  }
+
+  private buildChatCard(msg: PublicSnapshot['chat'][number], mine: boolean, innerW: number): ChatCard {
+    const suit = getSuitColor(msg.suitId);
+    const bg = mine ? mixColor(0x0b1222, Colors.primary, 0.08) : msg.ghostOnly ? 0x0a0d16 : 0x0d1526;
+    const sender = uiText(this.scene, 22, 10, `${msg.ghostOnly ? '[SPETTRO] ' : ''}${msg.senderName}`, 'caption', {
+      size: 15,
+      fontStyle: '700',
+      // dark suits (Ossidiana, Notte Spettrale...) are lightened to stay readable on the card
+      color: readableOnDark(suit.highlight, bg),
+    });
+    const content = uiText(this.scene, 22, 14 + sender.height, msg.text, 'bodySm', {
+      size: 21,
+      color: msg.ghostOnly ? '#94a3b8' : Css.textPrimary,
+      wordWrap: { width: innerW - 40 },
+    });
+    const bh = 14 + sender.height + 4 + content.height + 12;
+    const g = this.scene.add.graphics();
+    drawCard(g, 0, 0, innerW, bh, {
+      fill: bg,
+      stroke: mine ? mixColor(Colors.line, Colors.primary, 0.5) : Colors.line,
+      strokeWidth: 1,
+      radius: 10,
+    });
+    g.fillStyle(hexToNum(suit.primary), 1);
+    g.fillRoundedRect(8, 12, 4, bh - 24, 2);
+    const node = this.scene.add.container(0, 0, [g, sender, content]).setVisible(false);
+    return { node, h: bh };
   }
 }

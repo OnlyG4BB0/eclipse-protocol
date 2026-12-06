@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -14,6 +15,12 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
+      // Two pages: the game stays the root index.html (Capacitor APK + invite links depend on it),
+      // the presentation website is emitted as presentazione/index.html.
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        presentazione: fileURLToPath(new URL('./presentazione/index.html', import.meta.url)),
+      },
       output: {
         manualChunks: {
           phaser: ['phaser'],
