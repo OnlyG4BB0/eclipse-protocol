@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
+import { CCTV_VIEW_HALF_H, CCTV_VIEW_HALF_W } from '../../config';
 import { getSuitColor } from '../../content/cosmetics';
 import { MAPS } from '../../content/maps';
 import { tileCenter } from '../../game/collision';
 import type { PublicSnapshot } from '../../game/state';
-import { createSciFiButton, drawSciFiPanel, UITheme } from './Theme';
+import { createModalCloseButton, drawSciFiPanel, UITheme } from './Theme';
+import { uiFontSize } from '../viewport';
 
 export class SurveillanceModal {
   private readonly scene: Phaser.Scene;
@@ -53,25 +55,16 @@ export class SurveillanceModal {
 
     const title = this.scene.add.text(mx + 36, my + 28, `${map.surveillance.label.toUpperCase()} // LIVE FEED`, {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '28px',
+      fontSize: `${uiFontSize(28)}px`,
       fontStyle: '900',
       color: UITheme.cyan,
       resolution: 2,
     });
 
-    const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 72,
-      y: my + 50,
-      w: 96,
-      h: 54,
-      label: 'ESC',
-      accent: UITheme.borderCrimson,
-      fontSize: 18,
-      onClick: () => {
-        SoundEngine.playSfx('ui_back');
-        this.close();
-        onClose();
-      },
+    const closeBtn = createModalCloseButton(this.scene, mx + mw - 24, my + 50, () => {
+      SoundEngine.playSfx('ui_back');
+      this.close();
+      onClose();
     });
 
     this.dynamicLayer = this.scene.add.container(mx, my);
@@ -91,7 +84,7 @@ export class SurveillanceModal {
       const err = this.scene.add
         .text(w / 2, h / 2, '⚠ SEGNALE INTERROTTO DA JAMMING COMUNICAZIONI', {
           fontFamily: UITheme.fontMono,
-          fontSize: '24px',
+          fontSize: `${uiFontSize(24)}px`,
           fontStyle: '700',
           color: UITheme.crimson,
           resolution: 2,
@@ -129,7 +122,7 @@ export class SurveillanceModal {
           if (!act.alive || act.inVent || act.cloaked) continue;
           const dx = act.x - camPos.x;
           const dy = act.y - camPos.y;
-          if (Math.abs(dx) < 235 && Math.abs(dy) < 170) {
+          if (Math.abs(dx) < CCTV_VIEW_HALF_W && Math.abs(dy) < CCTV_VIEW_HALF_H) {
             const suitHex = Phaser.Display.Color.HexStringToColor(getSuitColor(act.displayLook.suit).primary).color;
             g.fillStyle(suitHex, 1);
             g.fillCircle(fx + cw / 2 + dx * scale, fy + ch / 2 + dy * scale, 10);
@@ -140,7 +133,7 @@ export class SurveillanceModal {
         for (const body of snap.bodies) {
           const dx = body.x - camPos.x;
           const dy = body.y - camPos.y;
-          if (Math.abs(dx) < 235 && Math.abs(dy) < 170) {
+          if (Math.abs(dx) < CCTV_VIEW_HALF_W && Math.abs(dy) < CCTV_VIEW_HALF_H) {
             g.fillStyle(0xff2a6d, 1);
             g.fillRect(fx + cw / 2 + dx * scale - 9, fy + ch / 2 + dy * scale - 5, 18, 10);
           }
@@ -148,7 +141,7 @@ export class SurveillanceModal {
 
         const lbl = this.scene.add.text(fx + 16, fy + 14, `● REC  ${cam.name}`, {
           fontFamily: UITheme.fontMono,
-          fontSize: '18px',
+          fontSize: `${uiFontSize(18)}px`,
           fontStyle: '700',
           color: '#38ef7d',
           resolution: 2,
@@ -158,7 +151,7 @@ export class SurveillanceModal {
     } else if (map.surveillance.kind === 'motion_log') {
       const info = this.scene.add.text(38, 100, 'REGISTRAZIONI SENSORI OTTICI (ULTIMI PASSAGGI RILEVATI):', {
         fontFamily: UITheme.fontMono,
-        fontSize: '19px',
+        fontSize: `${uiFontSize(19)}px`,
         color: UITheme.textMuted,
         resolution: 2,
       });
@@ -168,7 +161,7 @@ export class SurveillanceModal {
         const empty = this.scene.add
           .text(w / 2, h / 2 + 16, 'Nessun passaggio registrato dai fasci laser.', {
             fontFamily: UITheme.fontBody,
-            fontSize: '27px',
+            fontSize: `${uiFontSize(27)}px`,
             color: UITheme.textDim,
             resolution: 2,
           })
@@ -182,7 +175,7 @@ export class SurveillanceModal {
           const dot = this.scene.add.circle(56, y + 14, 10, Phaser.Display.Color.HexStringToColor(suit.primary).color);
           const line = this.scene.add.text(82, y, `[${ago}s fa]  ${entry.actorName}  →  ${entry.sensorName}`, {
             fontFamily: UITheme.fontMono,
-            fontSize: '21px',
+            fontSize: `${uiFontSize(21)}px`,
             color: '#e8f1ff',
             resolution: 2,
           });

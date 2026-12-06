@@ -304,7 +304,7 @@ class SoundEngineImpl {
     }
 
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => undefined);
     }
 
     if (this.desiredTrack) {

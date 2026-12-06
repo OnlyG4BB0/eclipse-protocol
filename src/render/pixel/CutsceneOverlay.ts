@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
 import { isEclipseTeam, ROLES } from '../../content/roles';
+import { ROLE_REVEAL_SEC } from '../../game/setup';
 import type { PublicActorView } from '../../game/state';
 import type { KillStyleId, RoleId, SuitLook } from '../../types';
-import { ensureOperativeTextures } from './SpriteForge';
+import { ensureOperativeTextures, operativeAnimKey } from './SpriteForge';
 import { UITheme } from '../ui/Theme';
+import { controlHint } from '../viewport';
 
 export class CutsceneOverlay {
   private readonly scene: Phaser.Scene;
@@ -74,7 +76,7 @@ export class CutsceneOverlay {
       .setAlpha(0);
 
     const desc = this.scene.add
-      .text(w / 2, h * 0.81, `${roleDef.tagline}\n${roleDef.description}`, {
+      .text(w / 2, h * 0.81, controlHint(`${roleDef.tagline}\n${roleDef.description}`), {
         fontFamily: UITheme.fontBody,
         fontSize: '27px',
         fontStyle: '600',
@@ -101,10 +103,10 @@ export class CutsceneOverlay {
       const key = ensureOperativeTextures(this.scene, act.trueLook);
       const targetY = h * 0.56;
       const sp = this.scene.add
-        .sprite(startX + idx * spacing, targetY + 90, `${key}_idle_0`)
+        .sprite(startX + idx * spacing, targetY + 90, key, 'idle_0')
         .setScale(act.id === meId ? 3.8 : 3.0)
         .setAlpha(0);
-      sp.play(eclipse && act.id === meId ? `${key}_parasite` : `${key}_wave`);
+      sp.play(operativeAnimKey(key, eclipse && act.id === meId ? 'parasite' : 'wave'));
 
       const lbl = this.scene.add
         .text(startX + idx * spacing, h * 0.69, act.name, {
@@ -131,7 +133,9 @@ export class CutsceneOverlay {
 
     SoundEngine.playSfx(eclipse ? 'sabotage_start' : 'task_done');
 
-    this.scene.time.delayedCall(3400, () => {
+    // Kept in step with the simulation: bots stay put for ROLE_REVEAL_SEC, so the reveal holds until
+    // ~2.4 s before that (fade included), leaving a short beat to look around before bots move.
+    this.scene.time.delayedCall(Math.max(3400, ROLE_REVEAL_SEC * 1000 - 2400), () => {
       if (this.activeContainer !== root) return;
       this.scene.tweens.add({
         targets: root,
@@ -163,10 +167,11 @@ export class CutsceneOverlay {
     const kKey = ensureOperativeTextures(this.scene, killerLook);
     const vKey = ensureOperativeTextures(this.scene, victimLook);
 
-    const killerSp = this.scene.add.sprite(w / 2 - 260, h / 2 + 28, `${kKey}_lunge_0`).setScale(4.4);
-    killerSp.play(`${kKey}_lunge`);
+    // Feet stay ~20 px inside the 310 px band (they used to touch its bottom border).
+    const killerSp = this.scene.add.sprite(w / 2 - 260, h / 2 + 8, kKey, 'lunge_0').setScale(4.4);
+    killerSp.play(operativeAnimKey(kKey, 'lunge'));
 
-    const victimSp = this.scene.add.sprite(w / 2 + 170, h / 2 + 34, `${vKey}_idle_0`).setScale(4.0).setFlipX(true);
+    const victimSp = this.scene.add.sprite(w / 2 + 170, h / 2 + 14, vKey, 'idle_0').setScale(4.0).setFlipX(true);
 
     const fxGfx = this.scene.add.graphics();
     const subtitle =
@@ -207,8 +212,8 @@ export class CutsceneOverlay {
         fxGfx.lineStyle(3, 0xffffff, 0.9);
         fxGfx.lineBetween(w / 2 - 20, h / 2, w / 2 + 210, h / 2 + 4);
 
-        victimSp.setFlipX(false).setY(h / 2 + 54);
-        victimSp.play(`${vKey}_death`);
+        victimSp.setFlipX(false).setY(h / 2 + 34);
+        victimSp.play(operativeAnimKey(vKey, 'death'));
 
         for (let i = 0; i < 24; i++) {
           const ang = Math.random() * Math.PI * 2;
@@ -337,9 +342,9 @@ export class CutsceneOverlay {
 
     if (ejectedName && ejectedLook) {
       const key = ensureOperativeTextures(this.scene, ejectedLook);
-      const sp = this.scene.add.sprite(-100, h * 0.45, `${key}_idle_0`).setScale(3.6);
+      const sp = this.scene.add.sprite(-100, h * 0.45, key, 'idle_0').setScale(3.6);
       const revealParasite = confirmEjects && ejectedRole && isEclipseTeam(ejectedRole);
-      sp.play(revealParasite ? `${key}_parasite` : `${key}_idle`);
+      sp.play(operativeAnimKey(key, revealParasite ? 'parasite' : 'idle'));
       root.add(sp);
 
       this.scene.tweens.add({

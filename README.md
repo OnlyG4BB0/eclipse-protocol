@@ -1,9 +1,20 @@
 # ECLIPSE PROTOCOL
 
-**Gioca subito nel browser:** [https://onlyg4bb0.github.io/eclipse-protocol/](https://onlyg4bb0.github.io/eclipse-protocol/)  
-**Scarica l'App Android (.APK) ottimizzata con cross-play P2P:** [eclipse-protocol.apk](https://onlyg4bb0.github.io/eclipse-protocol/downloads/eclipse-protocol.apk)
+**Gioca subito nel browser:** [https://eclipse-protocol-game.github.io/](https://eclipse-protocol-game.github.io/)  
+**Scarica l'App Android (.APK) ottimizzata con cross-play P2P:** [eclipse-protocol.apk](https://eclipse-protocol-game.github.io/downloads/eclipse-protocol.apk)  
+**Scopri il gioco (sito di presentazione):** [https://eclipse-protocol-game.github.io/presentazione/](https://eclipse-protocol-game.github.io/presentazione/)
 
-Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D**, progettato da **Only_G4bb0** in collaborazione con **Kiri (Game designer)**. Funziona in **singleplayer contro Bot tattici** e in **Multiplayer Online P2P** cross-play (PC Browser ↔ Mobile Browser ↔ App Android APK) tramite codici stanza a 5 caratteri o link d'invito diretto `?room=CODICE`.
+Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D**, progettato da **Only_G4bb0**. Funziona in **singleplayer contro Bot tattici** e in **Multiplayer Online P2P** cross-play (PC Browser ↔ Mobile Browser ↔ App Android APK) tramite codici stanza a 5 caratteri o link d'invito diretto `?room=CODICE`.
+
+## Novità v1.3.0
+
+- **Mappe giganti (112×76 tile)**: Helios-IX, Villa Erebus, Abyss-04 e Security-87 rifatte con oltre il doppio della superficie, corridoi ad anello e porte che sigillano solo stanze intere (nessun giocatore resta intrappolato).
+- **Profondità 2.5D**: muri a doppia altezza con cornici, ombre profonde, fasci di luce volumetrica, arredi estrusi in 3D e porte blindate a pannelli scorrevoli.
+- **Prestazioni**: atlante di sprite unico per i personaggi, nebbia della visione morbida senza maschera stencil, pool di particelle a zero allocazioni.
+- **Bot investigatori**: pathfinding A* a 8 direzioni con percorsi fluidi, testimoni reali di uccisioni/condotti/MedScan, autopsie del Medico in chat, trappole degli Ospiti dell’Eclissi e voti coerenti con le prove.
+- **Nuova interfaccia**: Menu, Armeria, Lobby (con miniature delle mappe), Riunione e HUD ridisegnati con icone vettoriali e pulsanti radiali touch.
+- **Chat vocale di prossimità** a maglia completa (tutti sentono tutti), attivabile da *Opzioni → Chat Vocale di Prossimità*.
+- **Protocollo multiplayer v3**: web e APK vanno aggiornati entrambi per giocare insieme.
 
 ## Novità v1.2.0
 
@@ -33,7 +44,10 @@ Videogioco 2D di deduzione sociale sci-fi / cosmic horror in **Pixel Art HD 2.5D
 | `M` | Mappa Tattica della stazione |
 | `Esc` | Pausa / Chiudi finestra |
 
+## Sito di presentazione
+
+La pagina [`/presentazione/`](https://eclipse-protocol-game.github.io/presentazione/) racconta il gioco (mappe, ruoli, Armeria, multiplayer e il lavoro dietro la v1.3) ed è pubblicata insieme al gioco su GitHub Pages. È una seconda pagina Vite (`presentazione/index.html` + `src/landing/`), con immagini e sprite in `public/presentazione/`; il gioco resta la pagina principale `index.html`.
+
 ## Crediti
 
 - **Creatore:** Only_G4bb0
-- **Collaborazione:** Kiri *(Game designer & Co-creazione)*

@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "io.github.onlyg4bb0.eclipseprotocol"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 120
-        versionName "1.2.0"
+        versionCode 130
+        versionName "1.3.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

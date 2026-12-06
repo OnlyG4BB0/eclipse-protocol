@@ -5,12 +5,13 @@ import {
   PEER_ICE_SERVERS,
   PEER_ROOM_PREFIX,
   PROTOCOL_VERSION,
+  PUBLIC_SITE_URL,
   SIM_DT,
   SIM_TICK_HZ,
 } from '../config';
 import { BOT_CALLSIGNS, randomLook } from '../content/cosmetics';
 import { BotDirector } from '../game/botAi';
-import { createMatchState } from '../game/setup';
+import { createMatchState, uniquePlayerNames } from '../game/setup';
 import {
   appendChat,
   buildPublicSnapshot,
@@ -25,11 +26,33 @@ import {
   tryTriggerSabotage,
   tryVentAction,
 } from '../game/simulation';
-import type { LobbySlot, MatchState, PlayerInputCmd, PublicSnapshot } from '../game/state';
+import type { LobbySlot, MatchEvent, MatchState, PlayerInputCmd, PublicSnapshot } from '../game/state';
 import { castVote } from '../game/voting';
 import type { EmoteId, MatchSettings, SabotageKind, SuitLook } from '../types';
-import { isValidClientMsg, type ClientToHostMsg, type HostToClientMsg } from './protocol';
+import { isMismatchedHello, isValidClientMsg, VERSION_MISMATCH_REASON, type ClientToHostMsg, type HostToClientMsg } from './protocol';
+import { InputThrottle, logSignature, mergePendingEvents, restoreOmittedLogs } from './netUtils';
+import { filterSnapshotForViewer } from './snapshotFilter';
 import { ProximityVoice } from './voice';
+
+/** Events kept for frames that have not rendered yet (several snapshots between two frames). */
+const MAX_PENDING_EVENTS = 64;
+/** Client input: at most one message per sim tick, plus a keep-alive while nothing changes. */
+const INPUT_MIN_INTERVAL_MS = 1000 / SIM_TICK_HZ;
+const INPUT_KEEPALIVE_MS = 250;
+
+/** True when the page runs inside the Capacitor APK (origin https://localhost). */
+function isNativeShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap?.isNativePlatform?.()) return true;
+  // Capacitor's androidScheme 'https' serves the bundle from https://localhost (no port); dev servers use a port.
+  try {
+    const loc = window.location;
+    return loc.hostname === 'localhost' && loc.protocol === 'https:' && loc.port === '';
+  } catch {
+    return false;
+  }
+}
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -60,6 +83,24 @@ class GameSessionManager {
   private clientConns = new Map<string, DataConnection>();
   private peerIdByPlayerId = new Map<string, string>();
   private clientLastEventId = new Map<string, number>();
+  private clientChatSig = new Map<string, string>();
+  private clientSensorSig = new Map<string, string>();
+
+  /**
+   * Events of every snapshot received since the last rendered frame. Each snapshot only carries the
+   * events since the previous one, and the scenes read latestSnapshot once per frame: without this,
+   * the events of a snapshot replaced before the next frame (network burst, slow phone, background
+   * tab) were never seen. The scenes skip ids they already handled, so repeating is harmless.
+   */
+  private pendingEvents: MatchEvent[] = [];
+  private pendingClearScheduled = false;
+
+  /** Client input: sent on change (at most once per sim tick) plus a keep-alive; taps are never lost. */
+  private readonly inputThrottle = new InputThrottle(
+    (cmd) => this.sendToHost({ t: 'input', cmd }),
+    INPUT_MIN_INTERVAL_MS,
+    INPUT_KEEPALIVE_MS,
+  );
 
   private match: MatchState | null = null;
   private inputs = new Map<string, PlayerInputCmd>();
@@ -100,10 +141,88 @@ class GameSessionManager {
     }
   }
 
+  /**
+   * Invite link. Inside the APK (https://localhost) or any non-web origin it always points to the
+   * public site, so the link works for whoever receives it; on the web it keeps the current page.
+   */
   getShareableUrl(): string {
-    const url = new URL(window.location.href);
+    let base = PUBLIC_SITE_URL;
+    try {
+      const loc = window.location;
+      if (!isNativeShell() && (loc.protocol === 'https:' || loc.protocol === 'http:')) {
+        base = loc.href;
+      }
+    } catch {
+      // keep the public site
+    }
+    const url = new URL(base);
+    url.hash = '';
+    url.searchParams.delete('room');
     url.searchParams.set('room', this.roomCode);
     return url.toString();
+  }
+
+  /**
+   * Copies text to the clipboard. Resolves true only when the copy really happened: the async
+   * Clipboard API rejects in Android WebView / Capacitor or when the page is not focused, so it
+   * falls back to a hidden textarea + execCommand('copy'). Never rejects.
+   */
+  async copyText(text: string): Promise<boolean> {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fall back below
+    }
+    try {
+      if (typeof document === 'undefined') return false;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Publishes a new snapshot: its recentEvents are merged with the events of snapshots that no
+   * frame has rendered yet (deduplicated, bounded), then cleared after the next animation frame.
+   */
+  private setLatestSnapshot(snap: PublicSnapshot | null): void {
+    if (!snap) {
+      this.latestSnapshot = null;
+      this.pendingEvents = [];
+      return;
+    }
+    if (snap.recentEvents.length > 0 || this.pendingEvents.length > 0) {
+      mergePendingEvents(this.pendingEvents, snap.recentEvents, MAX_PENDING_EVENTS);
+      snap.recentEvents = this.pendingEvents.slice();
+      this.schedulePendingClear();
+    }
+    this.latestSnapshot = snap;
+  }
+
+  private schedulePendingClear(): void {
+    if (this.pendingClearScheduled) return;
+    this.pendingClearScheduled = true;
+    const clear = (): void => {
+      this.pendingClearScheduled = false;
+      this.pendingEvents = [];
+    };
+    // Registered after Phaser's own rAF for the next frame, so the game step reads the merged
+    // list first. Without rAF (tests / headless) fall back to a short timer.
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(clear);
+    else setTimeout(clear, 50);
   }
 
   disconnect(): void {
@@ -120,7 +239,11 @@ class GameSessionManager {
     }
     this.clientConns.clear();
     this.peerIdByPlayerId.clear();
+    ProximityVoice.detachPeer();
     this.clientLastEventId.clear();
+    this.clientChatSig.clear();
+    this.clientSensorSig.clear();
+    this.inputThrottle.reset();
     if (this.hostConn) {
       try {
         this.hostConn.close();
@@ -138,7 +261,7 @@ class GameSessionManager {
       this.peer = null;
     }
     this.match = null;
-    this.latestSnapshot = null;
+    this.setLatestSnapshot(null);
     this.inputs.clear();
     this.mode = 'idle';
     this.roomCode = '';
@@ -168,6 +291,8 @@ class GameSessionManager {
 
   async createOnlineRoom(): Promise<string> {
     this.disconnect();
+    // Called from the "Crea stanza" click: safe moment to re-arm a saved proximity-voice preference.
+    void ProximityVoice.restoreFromPrefs();
     const prefs = loadPrefs();
     const code = generateRoomCode();
     const peerId = `${PEER_ROOM_PREFIX}${code}`;
@@ -214,6 +339,7 @@ class GameSessionManager {
 
   async joinOnlineRoom(rawCode: string): Promise<void> {
     this.disconnect();
+    void ProximityVoice.restoreFromPrefs();
     const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
     if (code.length < 4) {
       throw new Error('Inserisci un codice stanza valido (5 caratteri).');
@@ -228,7 +354,7 @@ class GameSessionManager {
         if (!settled) {
           settled = true;
           this.disconnect();
-          reject(new Error('Connessione scaduta: verifica il codice stanza.'));
+          reject(new Error('Connessione scaduta: verifica il codice stanza e che l’host usi la stessa versione del gioco.'));
         }
       }, 9000);
 
@@ -239,9 +365,6 @@ class GameSessionManager {
         const conn = peer.connect(hostPeerId, { reliable: true });
         this.hostConn = conn;
         this.peerIdByPlayerId.set('p_host', hostPeerId);
-        if (ProximityVoice.isEnabled()) {
-          ProximityVoice.callPeer(peer, hostPeerId);
-        }
 
         conn.on('open', () => {
           this.mode = 'client';
@@ -258,6 +381,15 @@ class GameSessionManager {
         conn.on('data', (raw) => {
           const msg = raw as HostToClientMsg;
           if (!msg || typeof msg !== 'object') return;
+          if (msg.t === 'lobby_state' && msg.ver !== PROTOCOL_VERSION) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              this.disconnect();
+              reject(new Error(VERSION_MISMATCH_REASON));
+            }
+            return;
+          }
           if (msg.t === 'lobby_state') {
             this.myId = msg.yourId;
             this.roomCode = msg.roomCode;
@@ -270,14 +402,22 @@ class GameSessionManager {
             }
             this.notify();
           } else if (msg.t === 'match_start') {
-            this.latestSnapshot = msg.snapshot;
+            this.setLatestSnapshot(null);
+            this.inputThrottle.reset();
+            this.setLatestSnapshot(msg.snapshot);
             this.notify();
             for (const fn of this.onMatchStartCbs) fn();
           } else if (msg.t === 'snapshot') {
-            this.latestSnapshot = msg.snapshot;
+            const snap = msg.snapshot;
+            const prev = this.latestSnapshot;
+            restoreOmittedLogs(snap, prev, msg.sameChat, msg.sameSensors);
+            this.setLatestSnapshot(snap);
             this.notify();
+          } else if (msg.t === 'voice_roster') {
+            this.applyVoiceRoster(msg.peers);
           } else if (msg.t === 'return_lobby') {
-            this.latestSnapshot = null;
+            ProximityVoice.resetGains();
+            this.setLatestSnapshot(null);
             this.slots = msg.slots;
             this.settings = msg.settings;
             this.notify();
@@ -285,10 +425,17 @@ class GameSessionManager {
           } else if (msg.t === 'kicked') {
             this.statusError = msg.reason;
             this.disconnect();
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              reject(new Error(msg.reason));
+            }
           }
         });
 
         conn.on('close', () => {
+          // Closed by us (kicked / version mismatch / leaving): keep the more precise reason.
+          if (this.hostConn !== conn) return;
           this.statusError = 'L’host ha chiuso la stanza.';
           this.disconnect();
         });
@@ -309,6 +456,18 @@ class GameSessionManager {
     const clientId = `p_${Math.random().toString(36).slice(2, 8)}`;
 
     conn.on('data', (raw) => {
+      if (isMismatchedHello(raw)) {
+        // Different build (other maps / ids): tell the player to update instead of ignoring them.
+        conn.send({ t: 'kicked', reason: VERSION_MISMATCH_REASON } satisfies HostToClientMsg);
+        setTimeout(() => {
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+        }, 800);
+        return;
+      }
       if (!isValidClientMsg(raw)) return;
       this.handleClientMessage(clientId, conn, raw);
     });
@@ -316,8 +475,12 @@ class GameSessionManager {
     conn.on('close', () => {
       this.clientConns.delete(clientId);
       this.clientLastEventId.delete(clientId);
+      this.clientChatSig.delete(clientId);
+      this.clientSensorSig.delete(clientId);
       this.inputs.delete(clientId);
+      this.peerIdByPlayerId.delete(clientId);
       this.slots = this.slots.filter((s) => s.id !== clientId);
+      if (this.match) this.broadcastVoiceRoster();
       if (this.match) {
         const pl = this.match.players.find((p) => p.id === clientId);
         if (pl) pl.alive = false;
@@ -342,11 +505,9 @@ class GameSessionManager {
       }
       this.clientConns.set(clientId, conn);
       this.peerIdByPlayerId.set(clientId, conn.peer);
-      if (this.peer && ProximityVoice.isEnabled()) {
-        ProximityVoice.callPeer(this.peer, conn.peer);
-      }
       this.clientLastEventId.set(clientId, 0);
-      this.slots = this.slots.filter((s) => !s.isBot);
+      // Bots stay in this.slots: syncBotSlots() keeps their looks (humans first, then bots), so a join
+      // never re-rolls every bot's suit (each new look costs ~65 atlas frames on every client).
       this.slots.push({
         id: clientId,
         name: msg.name.trim().slice(0, 14) || 'Operativo',
@@ -368,6 +529,7 @@ class GameSessionManager {
         if (s) {
           s.name = msg.name.trim().slice(0, 14) || s.name;
           s.look = msg.look;
+          this.dedupeSlotNames();
           this.broadcastLobby();
           this.notify();
         }
@@ -415,6 +577,7 @@ class GameSessionManager {
       if (me) {
         me.name = name;
         me.look = { ...look };
+        this.dedupeSlotNames();
         this.broadcastLobby();
         this.notify();
       }
@@ -423,28 +586,78 @@ class GameSessionManager {
     }
   }
 
+  /**
+   * Fills the lobby with bots up to the requested count. Existing bots keep their look: every new
+   * look costs ~65 sprite frames in the operative atlas, so re-rolling all bots on each settings
+   * change / join / leave grew GPU memory without bound. A bot only gets a new look when it is new
+   * or a human now wears its suit colour.
+   */
   private syncBotSlots(): void {
     const humans = this.slots.filter((s) => !s.isBot);
+    const prevBots = new Map<string, LobbySlot>();
+    for (const s of this.slots) if (s.isBot) prevBots.set(s.id, s);
     const maxBotsAllowed = Math.max(0, this.settings.maxPlayers - humans.length);
     const targetBots = Math.min(this.settings.botCount, maxBotsAllowed);
 
     const usedSuits = new Set(humans.map((h) => h.look.suit));
     const bots: LobbySlot[] = [];
+    const needLook: number[] = [];
     for (let i = 0; i < targetBots; i++) {
+      const id = `bot_${i + 1}`;
       const callsign = BOT_CALLSIGNS[i % BOT_CALLSIGNS.length]!;
-      bots.push({
-        id: `bot_${i + 1}`,
-        name: callsign,
-        look: randomLook(usedSuits),
-        isBot: true,
-        isHost: false,
-      });
+      const prev = prevBots.get(id);
+      let look = prev?.look ?? null;
+      if (look && usedSuits.has(look.suit)) look = null;
+      if (look) usedSuits.add(look.suit);
+      else needLook.push(i);
+      bots.push({ id, name: callsign, look: look ?? randomLook(), isBot: true, isHost: false });
     }
+    // Roll the missing looks last, so they avoid every suit already kept.
+    for (const i of needLook) bots[i]!.look = randomLook(usedSuits);
     this.slots = [...humans, ...bots];
+    this.dedupeSlotNames();
+  }
+
+  /** Lobby names are unique (as in the match): humans keep theirs, duplicates become "Nome 2", "Nome 3"… */
+  private dedupeSlotNames(): void {
+    const names = uniquePlayerNames(this.slots);
+    this.slots.forEach((s, i) => {
+      s.name = names[i] ?? s.name;
+    });
+  }
+
+  /** Client side: learn every member's PeerJS id and (re)build the voice mesh. */
+  private applyVoiceRoster(peers: Record<string, string>): void {
+    if (!peers || typeof peers !== 'object') return;
+    this.peerIdByPlayerId.clear();
+    const ids: string[] = [];
+    for (const [playerId, peerId] of Object.entries(peers)) {
+      if (typeof peerId !== 'string' || playerId === this.myId) continue;
+      this.peerIdByPlayerId.set(playerId, peerId);
+      ids.push(peerId);
+    }
+    ProximityVoice.setRoster(ids);
+  }
+
+  /** Host side: share the PeerJS roster so every client can call every other client (full mesh). */
+  private broadcastVoiceRoster(): void {
+    if (this.mode !== 'host' || !this.peer) return;
+    const peers: Record<string, string> = { p_host: this.peer.id };
+    for (const [cid, conn] of this.clientConns.entries()) peers[cid] = conn.peer;
+    ProximityVoice.setRoster([...this.clientConns.values()].map((c) => c.peer));
+    const msg = { t: 'voice_roster', peers } satisfies HostToClientMsg;
+    for (const conn of this.clientConns.values()) {
+      try {
+        conn.send(msg);
+      } catch {
+        // ignore closed channel
+      }
+    }
   }
 
   private broadcastLobby(): void {
     if (this.mode !== 'host') return;
+    this.broadcastVoiceRoster();
     for (const [cid, conn] of this.clientConns.entries()) {
       conn.send({
         t: 'lobby_state',
@@ -471,15 +684,21 @@ class GameSessionManager {
     this.localLastEventId = 0;
     for (const cid of this.clientConns.keys()) {
       this.clientLastEventId.set(cid, 0);
+      this.clientChatSig.delete(cid);
+      this.clientSensorSig.delete(cid);
     }
 
-    this.latestSnapshot = buildPublicSnapshot(this.match, this.myId, 0);
+    this.inputThrottle.reset();
+    this.setLatestSnapshot(null);
+    this.setLatestSnapshot(buildPublicSnapshot(this.match, this.myId, 0));
     if (this.match.events.length > 0) {
       this.localLastEventId = this.match.events[this.match.events.length - 1]!.id;
     }
 
     for (const [cid, conn] of this.clientConns.entries()) {
-      const snap = buildPublicSnapshot(this.match, cid, 0);
+      const snap = filterSnapshotForViewer(buildPublicSnapshot(this.match, cid, 0), this.match);
+      this.clientChatSig.set(cid, logSignature(snap.chat));
+      this.clientSensorSig.set(cid, logSignature(snap.sensorLogs));
       conn.send({ t: 'match_start', snapshot: snap } satisfies HostToClientMsg);
     }
 
@@ -493,12 +712,13 @@ class GameSessionManager {
 
   returnToLobby(): void {
     if (!this.isAuthority()) return;
+    ProximityVoice.resetGains();
     if (this.simInterval !== null) {
       clearInterval(this.simInterval);
       this.simInterval = null;
     }
     this.match = null;
-    this.latestSnapshot = null;
+    this.setLatestSnapshot(null);
     this.syncBotSlots();
     for (const conn of this.clientConns.values()) {
       conn.send({
@@ -520,14 +740,27 @@ class GameSessionManager {
     const lastGlobalEventId =
       this.match.events.length > 0 ? this.match.events[this.match.events.length - 1]!.id : this.localLastEventId;
 
-    this.latestSnapshot = buildPublicSnapshot(this.match, this.myId, this.localLastEventId);
+    this.setLatestSnapshot(buildPublicSnapshot(this.match, this.myId, this.localLastEventId));
     this.localLastEventId = lastGlobalEventId;
 
     for (const [cid, conn] of this.clientConns.entries()) {
       const prevId = this.clientLastEventId.get(cid) ?? 0;
-      const snap = buildPublicSnapshot(this.match, cid, prevId);
+      const snap = filterSnapshotForViewer(buildPublicSnapshot(this.match, cid, prevId), this.match);
       this.clientLastEventId.set(cid, lastGlobalEventId);
-      conn.send({ t: 'snapshot', snapshot: snap } satisfies HostToClientMsg);
+      // Chat (up to 50 x 140 chars) and the sensor log only travel when they changed.
+      const chatSig = logSignature(snap.chat);
+      const sameChat = this.clientChatSig.get(cid) === chatSig;
+      if (sameChat) snap.chat = [];
+      else this.clientChatSig.set(cid, chatSig);
+      const sensorSig = logSignature(snap.sensorLogs);
+      const sameSensors = this.clientSensorSig.get(cid) === sensorSig;
+      if (sameSensors) snap.sensorLogs = [];
+      else this.clientSensorSig.set(cid, sensorSig);
+      try {
+        conn.send({ t: 'snapshot', snapshot: snap, sameChat, sameSensors } satisfies HostToClientMsg);
+      } catch {
+        // Channel closing: its 'close' handler cleans up.
+      }
     }
 
     this.notify();
@@ -541,12 +774,18 @@ class GameSessionManager {
 
   // —— Unified Action API called by Scenes ——
 
+  /**
+   * Movement / modal state from the HUD, called every rendered frame. The host keeps the last
+   * command, so a client only sends when something changed (at most once per sim tick) plus a
+   * keep-alive, instead of one message per frame (60-144 per second).
+   */
   sendInput(cmd: PlayerInputCmd): void {
     if (this.isAuthority()) {
       this.inputs.set(this.myId, cmd);
-    } else if (this.mode === 'client') {
-      this.sendToHost({ t: 'input', cmd });
+      return;
     }
+    if (this.mode !== 'client') return;
+    this.inputThrottle.push(cmd);
   }
 
   performAction(

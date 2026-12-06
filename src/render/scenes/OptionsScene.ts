@@ -6,24 +6,25 @@ import { getActiveSeason, seasonLabel } from '../../content/season';
 import { ProximityVoice } from '../../net/voice';
 import type { QualityPreset, SeasonPreference } from '../../types';
 import { createSciFiButton, drawSciFiPanel, UITheme } from '../ui/Theme';
+import { bindSceneRelayout, isCompactScreen, uiFontSize } from '../viewport';
+import { VISION_RAYS_BY_QUALITY } from '../world/Lighting2D';
 
 export class OptionsScene extends Phaser.Scene {
   private returnTo = 'MenuScene';
+  private voiceNote: string | null = null;
   private patchModal: Phaser.GameObjects.Container | null = null;
 
   constructor() {
     super('OptionsScene');
   }
 
-  create(data?: { returnTo?: string }): void {
+  create(data?: { returnTo?: string; voiceNote?: string }): void {
     this.returnTo = data?.returnTo ?? 'MenuScene';
+    this.voiceNote = data?.voiceNote ?? null;
     this.patchModal = null;
     this.buildUI();
 
-    this.scale.on('resize', this.onResize, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.scale.off('resize', this.onResize, this);
-    });
+    bindSceneRelayout(this, () => this.onResize());
   }
 
   private onResize(): void {
@@ -42,7 +43,7 @@ export class OptionsScene extends Phaser.Scene {
 
     this.add.text(px + 42, py + 32, 'OPZIONI DI SISTEMA, AUDIO & CREDITI', {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '32px',
+      fontSize: `${uiFontSize(32)}px`,
       fontStyle: '900',
       color: '#ffffff',
       resolution: 2,
@@ -56,7 +57,7 @@ export class OptionsScene extends Phaser.Scene {
     // —— Left Column: Audio & Voice ——
     this.add.text(leftX, py + 108, 'AUDIO & CHAT VOCALE PROSSIMITÀ:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '20px',
+      fontSize: `${uiFontSize(20)}px`,
       fontStyle: '700',
       color: UITheme.cyan,
       resolution: 2,
@@ -105,8 +106,8 @@ export class OptionsScene extends Phaser.Scene {
         },
       },
       {
-        label: 'Microfono Prossimità (Opt-in)',
-        value: prefs.voiceEnabled ? 'ATTIVO' : 'DISATTIVO',
+        label: 'Chat Vocale di Prossimità',
+        value: prefs.voiceEnabled ? 'ATTIVA' : 'DISATTIVA',
         accent: prefs.voiceEnabled ? 0x38ef7d : UITheme.borderCrimson,
         onClick: () => {
           const p = loadPrefs();
@@ -114,7 +115,14 @@ export class OptionsScene extends Phaser.Scene {
             void ProximityVoice.enableMic().then((ok) => {
               p.voiceEnabled = ok;
               savePrefs(p);
-              this.scene.restart({ returnTo: this.returnTo });
+              this.scene.restart({
+                returnTo: this.returnTo,
+                voiceNote: ok
+                  ? undefined
+                  : window.isSecureContext
+                    ? 'Microfono negato o non disponibile: consenti l’accesso al microfono e riprova.'
+                    : 'Il microfono richiede HTTPS: apri il gioco dal link https (GitHub Pages) o dall’APK.',
+              });
             });
           } else {
             ProximityVoice.disable();
@@ -139,7 +147,7 @@ export class OptionsScene extends Phaser.Scene {
       const ry = py + 162 + idx * 92;
       this.add.text(leftX, ry + 14, row.label, {
         fontFamily: UITheme.fontBody,
-        fontSize: '26px',
+        fontSize: `${uiFontSize(26)}px`,
         fontStyle: '700',
         color: '#e8f1ff',
         resolution: 2,
@@ -159,19 +167,32 @@ export class OptionsScene extends Phaser.Scene {
       });
     });
 
+    const voiceHint =
+      this.voiceNote ??
+      (prefs.voiceEnabled
+        ? 'Online: senti chi è vicino a te (attutito dietro i muri), tutti durante le riunioni. Usa il tasto microfono in partita per mutarti.'
+        : 'Disattivata: non trasmetti né ricevi audio. Attivala per parlare con chi ti è vicino nelle partite online.');
+    this.add.text(leftX, py + 162 + leftRows.length * 92 + 6, voiceHint, {
+      fontFamily: UITheme.fontBody,
+      fontSize: `${uiFontSize(19)}px`,
+      color: this.voiceNote ? '#ff8fa3' : UITheme.textMuted,
+      wordWrap: { width: colW },
+      resolution: 2,
+    });
+
     // —— Right Column: Performance, Mobile Controls & Seasonal Theme ——
     this.add.text(rightX, py + 108, 'OTTIMIZZAZIONE, TOUCH & STAGIONI:', {
       fontFamily: UITheme.fontMono,
-      fontSize: '20px',
+      fontSize: `${uiFontSize(20)}px`,
       fontStyle: '700',
       color: UITheme.amber,
       resolution: 2,
     });
 
     const qualityLabels: Record<QualityPreset, string> = {
-      high: 'ALTA (128 RAGGI)',
-      balanced: 'BILANCIATA (84)',
-      performance: 'PRESTAZIONI (56)',
+      high: `ALTA (${VISION_RAYS_BY_QUALITY.high} RAGGI)`,
+      balanced: `BILANCIATA (${VISION_RAYS_BY_QUALITY.balanced})`,
+      performance: `PRESTAZIONI (${VISION_RAYS_BY_QUALITY.performance})`,
     };
     const seasonLabels: Record<SeasonPreference, string> = {
       auto: `AUTO (${seasonLabel(getActiveSeason()).split(' ')[0]})`,
@@ -236,7 +257,7 @@ export class OptionsScene extends Phaser.Scene {
       const ry = py + 162 + idx * 92;
       this.add.text(rightX, ry + 14, row.label, {
         fontFamily: UITheme.fontBody,
-        fontSize: '26px',
+        fontSize: `${uiFontSize(26)}px`,
         fontStyle: '700',
         color: '#e8f1ff',
         resolution: 2,
@@ -256,34 +277,38 @@ export class OptionsScene extends Phaser.Scene {
       });
     });
 
-    // Credits & Collab Banner
+    // Credits banner
     const credBox = this.add.graphics();
     drawSciFiPanel(credBox, leftX, py + ph - 258, pw - 92, 128, UITheme.borderViolet, 0.92, 0x0e152b);
-    this.add.text(leftX + 28, py + ph - 238, `CREDITI & COLLABORAZIONI  //  ECLIPSE PROTOCOL v${APP_VERSION}`, {
+    this.add.text(leftX + 28, py + ph - 238, `CREDITI  //  ECLIPSE PROTOCOL v${APP_VERSION}`, {
       fontFamily: UITheme.fontMono,
-      fontSize: '18px',
+      fontSize: `${uiFontSize(18)}px`,
       fontStyle: '700',
       color: UITheme.violet,
       resolution: 2,
     });
     this.add.text(leftX + 28, py + ph - 196, creditsBlurb(), {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '24px',
+      fontSize: `${uiFontSize(24)}px`,
       fontStyle: '800',
       color: '#ffffff',
       resolution: 2,
     });
-    this.add.text(
+    const credLine = this.add.text(
       leftX + 28,
       py + ph - 158,
-      'Include Cosplay Collab Pack (Spring-Mech, Ghost-Mask, Fredbear-Unit, Freddy-Unit), 4 mappe 2.5D e cross-play P2P Web + Android APK.',
+      isCompactScreen()
+        ? 'Collab Pack Cosplay, 4 mappe 2.5D e cross-play P2P Web + Android.'
+        : 'Include Cosplay Collab Pack (Spring-Mech, Ghost-Mask, Fredbear-Unit, Freddy-Unit), 4 mappe 2.5D e cross-play P2P Web + Android APK.',
       {
         fontFamily: UITheme.fontBody,
-        fontSize: '21px',
+        fontSize: `${uiFontSize(21)}px`,
         color: UITheme.textMuted,
         resolution: 2,
       },
     );
+    const credMaxW = pw - 92 - 56; // keep it inside the banner
+    if (credLine.width > credMaxW) credLine.setScale(credMaxW / credLine.width);
 
     // Bottom Navigation Buttons
     createSciFiButton(this, {
@@ -340,7 +365,7 @@ export class OptionsScene extends Phaser.Scene {
 
     const title = this.add.text(mx + 38, my + 30, 'NOTE DI RILASCIO // ECLIPSE PROTOCOL', {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '28px',
+      fontSize: `${uiFontSize(28)}px`,
       fontStyle: '900',
       color: UITheme.amber,
       resolution: 2,
@@ -355,7 +380,7 @@ export class OptionsScene extends Phaser.Scene {
 
     const txt = this.add.text(mx + 38, my + 90, lines.join('\n'), {
       fontFamily: UITheme.fontBody,
-      fontSize: '22px',
+      fontSize: `${uiFontSize(22)}px`,
       fontStyle: '600',
       color: '#e8f1ff',
       lineSpacing: 6,

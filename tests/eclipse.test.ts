@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/config';
 import { MAP_LIST } from '../src/content/maps';
-import { isEclipseTeam, ROLES } from '../src/content/roles';
+import { abilityShortLabel, isEclipseTeam, RADIAL_LABEL_MAX_CHARS, ROLES } from '../src/content/roles';
 import { findTilePath } from '../src/game/botAi';
 import { buildNavGrid, isTileWalkable, tileCenter } from '../src/game/collision';
-import { createMatchState } from '../src/game/setup';
+import {
+  createMatchState,
+  FIRST_KILL_COOLDOWN_MIN_SEC,
+  ROLE_REVEAL_SEC,
+  tasksPerPlayerFor,
+  uniquePlayerNames,
+} from '../src/game/setup';
 import {
   appendChat,
   buildPublicSnapshot,
@@ -194,5 +200,84 @@ describe('ECLIPSE PROTOCOL — Core Simulation, Roles & Security', () => {
       expect(act.revealedRole).toBeUndefined();
     }
     expect(snap.chat.length).toBe(0);
+  });
+});
+
+describe('ECLIPSE PROTOCOL — Match setup pacing & identity', () => {
+  it('makes duplicate names unique (humans keep theirs first) and respects the 14-char limit', () => {
+    expect(uniquePlayerNames([
+      { name: 'Operativo', isBot: true },
+      { name: 'Operativo', isBot: false },
+      { name: 'operativo', isBot: true },
+      { name: '  ', isBot: true },
+      { name: 'Comandante Lun', isBot: true },
+      { name: 'Comandante Lun', isBot: true },
+    ])).toEqual(['Operativo 2', 'Operativo', 'operativo 3', 'Operativo 4', 'Comandante Lun', 'Comandante L 2']);
+    const state = createMatchState(
+      makeSlots(8).map((s) => ({ ...s, name: 'Operativo' })),
+      { ...DEFAULT_SETTINGS, mapId: 'helios' },
+    );
+    expect(new Set(state.players.map((p) => p.name)).size).toBe(8);
+    expect(state.players[0]!.name).toBe('Operativo');
+  });
+
+  it('opening kill cooldown counts from the end of the role reveal and staggers the second Parasite bot', () => {
+    for (let i = 0; i < 20; i++) {
+      const state = createMatchState(makeSlots(8), { ...DEFAULT_SETTINGS, mapId: 'helios', eclipseCount: 2, killCooldownSec: 10 });
+      const eclipse = state.players.filter((p) => isEclipseTeam(p.role));
+      expect(eclipse).toHaveLength(2);
+      const cds = eclipse.map((p) => p.killCooldown).sort((a, b) => a - b);
+      expect(cds[0]).toBeGreaterThanOrEqual(ROLE_REVEAL_SEC + FIRST_KILL_COOLDOWN_MIN_SEC);
+      if (eclipse.every((p) => p.isBot)) expect(cds[1]! - cds[0]!).toBeGreaterThanOrEqual(6);
+    }
+    const slow = createMatchState(makeSlots(8), { ...DEFAULT_SETTINGS, mapId: 'helios', killCooldownSec: 40 });
+    for (const p of slow.players.filter((q) => isEclipseTeam(q.role))) {
+      expect(p.killCooldown).toBeGreaterThanOrEqual(ROLE_REVEAL_SEC + 40);
+    }
+  });
+
+  it('scales tasks per crewmate with the map size (5 in the lobby -> 7 on a 112x76 station)', () => {
+    for (const map of MAP_LIST) {
+      expect(tasksPerPlayerFor({ tasksPerPlayer: 5 }, map)).toBe(Math.min(7, map.tasks.length));
+      const state = createMatchState(makeSlots(8), { ...DEFAULT_SETTINGS, mapId: map.id, tasksPerPlayer: 5 });
+      for (const p of state.players) expect(p.assignedTaskIds).toHaveLength(tasksPerPlayerFor({ tasksPerPlayer: 5 }, map));
+    }
+    expect(tasksPerPlayerFor({ tasksPerPlayer: 5 }, { cols: 60, rows: 70, tasks: new Array(30).fill(null) })).toBe(5);
+  });
+
+  it('a Mutaforma among players with the same name still samples and transforms (genome tied to the id)', () => {
+    const state = createMatchState(makeSlots(3), { ...DEFAULT_SETTINGS, mapId: 'helios', specialRoles: false, eclipseCount: 1 });
+    const [mimic, a, b] = state.players;
+    mimic!.role = 'mimic';
+    a!.role = 'operative';
+    b!.role = 'operative';
+    // Names as an older host would have sent them: all identical.
+    for (const p of state.players) p.name = 'Operativo';
+    a!.x = mimic!.x + 30;
+    a!.y = mimic!.y;
+    b!.x = mimic!.x + 3000;
+    b!.y = mimic!.y + 3000;
+    mimic!.abilityCooldown = 0;
+    expect(tryRoleAbility(state, mimic!.id)).toBe(true); // sample
+    expect(mimic!.mimicTargetId).toBe(a!.id);
+    expect(mimic!.mimicTimer).toBe(0);
+    expect(buildPublicSnapshot(state, mimic!.id).myMimicReadyName).toBe('Operativo');
+    mimic!.abilityCooldown = 0;
+    expect(tryRoleAbility(state, mimic!.id)).toBe(true); // transform
+    expect(mimic!.mimicTimer).toBeGreaterThan(0);
+    // The copied player dies: the genome is spent, no "ready" name from another living namesake.
+    mimic!.mimicTimer = 0;
+    a!.alive = false;
+    expect(buildPublicSnapshot(state, mimic!.id).myMimicReadyName).toBeNull();
+  });
+});
+
+describe('ECLIPSE PROTOCOL — HUD labels', () => {
+  it('every role ability label fits the radial button', () => {
+    for (const role of Object.keys(ROLES) as (keyof typeof ROLES)[]) {
+      const label = abilityShortLabel(role);
+      expect(label.length, `${role}: ${label}`).toBeLessThanOrEqual(RADIAL_LABEL_MAX_CHARS);
+    }
+    expect(ROLES.slaughter.abilityLabel).toBe('FURIA');
   });
 });

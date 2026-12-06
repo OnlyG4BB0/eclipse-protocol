@@ -1,12 +1,32 @@
 import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
+import { BLACKOUT_VISION_MUL } from '../../config';
 import { MAPS } from '../../content/maps';
-import type { MapId, SabotageKind } from '../../types';
-import { createSciFiButton, drawSciFiPanel, UITheme } from './Theme';
+import type { PublicSnapshot } from '../../game/state';
+import { GameSession } from '../../net/session';
+import type { SabotageKind } from '../../types';
+import { createModalCloseButton, createSciFiButton, Css, drawSciFiPanel, uiText, UITheme } from './Theme';
+import { isCompactScreen, uiFontSize } from '../viewport';
+
+type TriggerRow = { btn: Phaser.GameObjects.Container; badge: Phaser.GameObjects.Text };
+
+/** Italian display names of the sabotage kinds (never show the raw ids). */
+export const SABOTAGE_NAMES: Record<SabotageKind, string> = {
+  blackout: 'BLACKOUT OTTICO',
+  meltdown: 'COLLASSO CRITICO',
+  comms: 'JAMMING COMUNICAZIONI',
+};
+
+const SAB_OPTIONS: { kind: SabotageKind; name: string; desc: string }[] = [
+  { kind: 'blackout', name: 'BLACKOUT OTTICO', desc: `Riduce fino al ${Math.round((1 - BLACKOUT_VISION_MUL) * 100)}% la visuale dell’equipaggio` },
+  { kind: 'meltdown', name: 'COLLASSO CRITICO (42s)', desc: 'Vittoria immediata se non viene disinnescato' },
+  { kind: 'comms', name: 'JAMMING COMUNICAZIONI', desc: 'Oscura task, progresso e telecamere/sensori' },
+];
 
 export class SabotageModal {
   private readonly scene: Phaser.Scene;
   private root: Phaser.GameObjects.Container | null = null;
+  private trigger: { sub: Phaser.GameObjects.Text; rows: TriggerRow[]; key: string } | null = null;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -21,18 +41,22 @@ export class SabotageModal {
       this.root.destroy(true);
       this.root = null;
     }
+    this.trigger = null;
+  }
+
+  /** True while the Eclipse sabotage picker (not a repair console) is open. */
+  isTriggerMenuOpen(): boolean {
+    return this.root !== null && this.trigger !== null;
   }
 
   openTriggerMenu(
-    mapId: MapId,
-    sabotageCooldown: number,
-    activeSabotage: SabotageKind | null,
+    snap: PublicSnapshot,
     onTriggerSabotage: (kind: SabotageKind) => void,
     onCloseDoors: (roomId: string) => void,
   ): void {
     this.close();
     const { width: w, height: h } = this.scene.scale;
-    const map = MAPS[mapId];
+    const map = MAPS[snap.mapId];
 
     const root = this.scene.add.container(0, 0).setScrollFactor(0).setDepth(2250);
     this.root = root;
@@ -40,8 +64,18 @@ export class SabotageModal {
     const backdrop = this.scene.add.rectangle(w / 2, h / 2, w, h, 0x04020a, 0.78).setInteractive();
     backdrop.on('pointerdown', () => this.close());
 
-    const mw = 1040;
-    const mh = 680;
+    const doorRoomIds = [...new Set(map.doors.map((d) => d.roomId))];
+    // phones: two wide columns, so full room names stay legible at the enlarged font
+    const doorCols = isCompactScreen()
+      ? Math.min(2, Math.max(1, doorRoomIds.length))
+      : doorRoomIds.length <= 4
+        ? Math.max(1, doorRoomIds.length)
+        : Math.ceil(doorRoomIds.length / 2);
+    const doorRows = Math.ceil(doorRoomIds.length / doorCols);
+    const doorBtnH = doorRows > 1 ? 64 : 72;
+
+    const mw = Math.min(1040, w - 48);
+    const mh = Math.min(h - 32, 518 + doorRows * (doorBtnH + 12));
     const mx = w / 2 - mw / 2;
     const my = h / 2 - mh / 2;
 
@@ -49,59 +83,35 @@ export class SabotageModal {
     drawSciFiPanel(panel, mx, my, mw, mh, UITheme.borderCrimson, 0.98);
     const blocker = this.scene.add.rectangle(w / 2, h / 2, mw, mh, 0, 0).setInteractive();
 
-    const title = this.scene.add.text(mx + 36, my + 28, 'RETE DI SABOTAGGIO // PROTOCOLLO ECLISSI', {
-      fontFamily: UITheme.fontDisplay,
-      fontSize: '28px',
-      fontStyle: '900',
+    const title = uiText(this.scene, mx + 36, my + 28, 'RETE DI SABOTAGGIO // PROTOCOLLO ECLISSI', 'h1', {
+      size: 28,
       color: UITheme.crimson,
-      resolution: 2,
     });
+    const closeBtn = createModalCloseButton(this.scene, mx + mw - 24, my + 50, () => this.close());
+    const maxTitleW = mw - 72 - (closeBtn.getBounds().width + 24);
+    if (title.width > maxTitleW) title.setScale(maxTitleW / title.width);
 
-    const cdStatus =
-      activeSabotage !== null
-        ? `SABOTAGGIO GIÀ IN CORSO: ${activeSabotage.toUpperCase()}`
-        : sabotageCooldown > 0
-          ? `RICARICA SABOTAGGIO SISTEMI: ${Math.ceil(sabotageCooldown)}s`
-          : 'SISTEMI VULNERABILI — SELEZIONA BERSAGLIO';
-
-    const sub = this.scene.add.text(mx + 36, my + 70, cdStatus, {
-      fontFamily: UITheme.fontMono,
-      fontSize: '20px',
-      color: sabotageCooldown > 0 || activeSabotage ? UITheme.amber : '#38ef7d',
-      resolution: 2,
-    });
-
-    const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 72,
-      y: my + 50,
-      w: 96,
-      h: 54,
-      label: 'ESC',
-      accent: UITheme.borderCrimson,
-      fontSize: 18,
-      onClick: () => this.close(),
-    });
+    const sub = uiText(this.scene, mx + 36, my + 74, '', 'body', { size: 20, fontFamily: UITheme.fontMono });
 
     root.add([backdrop, blocker, panel, title, sub, closeBtn]);
 
-    const sabOptions: { kind: SabotageKind; name: string; desc: string }[] = [
-      { kind: 'blackout', name: 'BLACKOUT OTTICO', desc: 'Riduce del 65% la visuale dell’equipaggio' },
-      { kind: 'meltdown', name: 'COLLASSO CRITICO (42s)', desc: 'Vittoria immediata se non viene disinnescato' },
-      { kind: 'comms', name: 'JAMMING COMUNICAZIONI', desc: 'Oscura task, progresso e telecamere/sensori' },
-    ];
-
-    sabOptions.forEach((opt, i) => {
+    const optionRows: TriggerRow[] = [];
+    SAB_OPTIONS.forEach((opt, i) => {
+      const y = my + 170 + i * 102;
       const btn = createSciFiButton(this.scene, {
         x: mx + mw / 2,
-        y: my + 170 + i * 102,
+        y,
         w: mw - 76,
         h: 84,
         label: opt.name,
         sublabel: opt.desc,
         accent: UITheme.borderCrimson,
         fontSize: 22,
+        align: 'left',
         onClick: () => {
-          if (activeSabotage || sabotageCooldown > 0) {
+          // Read the LIVE state: the cooldown may have ended since the menu was opened.
+          const live = GameSession.latestSnapshot;
+          if (!live || live.activeSabotage || live.sabotageCooldown > 0) {
             SoundEngine.playSfx('task_fail');
             return;
           }
@@ -110,28 +120,33 @@ export class SabotageModal {
           this.close();
         },
       });
-      root.add(btn);
+      const badge = uiText(this.scene, mx + mw - 64, y, '', 'h3', { size: 22, color: UITheme.amber }).setOrigin(1, 0.5);
+      root.add([btn, badge]);
+      optionRows.push({ btn, badge });
     });
 
-    const doorRoomIds = [...new Set(map.doors.map((d) => d.roomId))];
-    const doorLbl = this.scene.add.text(mx + 38, my + 485, 'SIGILLA PARATIE STAGNE (10 SECONDI):', {
-      fontFamily: UITheme.fontMono,
-      fontSize: '19px',
-      fontStyle: '700',
+    const doorLblY = my + 170 + SAB_OPTIONS.length * 102 - 26;
+    const doorLbl = uiText(this.scene, mx + 38, doorLblY, 'SIGILLA PARATIE STAGNE (10 SECONDI):', 'label', {
+      size: 19,
       color: UITheme.textMuted,
-      resolution: 2,
     });
     root.add(doorLbl);
 
-    const colW = (mw - 76) / Math.max(1, doorRoomIds.length);
+    const colW = (mw - 76) / doorCols;
     doorRoomIds.forEach((rid, idx) => {
       const rm = map.rooms.find((r) => r.id === rid);
+      const row = Math.floor(idx / doorCols);
+      const col = idx % doorCols;
+      const inRow = Math.min(doorCols, doorRoomIds.length - row * doorCols);
+      const rowOffset = ((doorCols - inRow) * colW) / 2;
       const b = createSciFiButton(this.scene, {
-        x: mx + 38 + colW * (idx + 0.5),
-        y: my + 575,
+        x: mx + 38 + rowOffset + colW * (col + 0.5),
+        y: doorLblY + 44 + doorBtnH / 2 + row * (doorBtnH + 12),
         w: colW - 16,
-        h: 72,
-        label: (rm?.name ?? rid).slice(0, 14).toUpperCase(),
+        h: doorBtnH,
+        // Full room name: the button shrinks a long name to fit instead of cutting it.
+        label: (rm?.name ?? rid).toUpperCase(),
+        icon: 'door',
         accent: UITheme.borderViolet,
         fontSize: 17,
         onClick: () => {
@@ -142,6 +157,34 @@ export class SabotageModal {
       });
       root.add(b);
     });
+
+    this.trigger = { sub, rows: optionRows, key: '' };
+    this.refresh(snap);
+  }
+
+  /** Live cooldown / state update for the open sabotage picker (called every HUD frame). */
+  refresh(snap: PublicSnapshot): void {
+    const t = this.trigger;
+    if (!this.root || !t) return;
+    const active = snap.activeSabotage?.kind ?? null;
+    const cd = active ? 0 : Math.max(0, Math.ceil(snap.sabotageCooldown));
+    const key = `${active ?? ''}|${cd}`;
+    if (key === t.key) return;
+    t.key = key;
+    const ready = !active && cd <= 0;
+    t.sub
+      .setText(
+        active
+          ? `SABOTAGGIO GIÀ IN CORSO: ${SABOTAGE_NAMES[active]}`
+          : cd > 0
+            ? `RICARICA SABOTAGGIO SISTEMI: ${cd}s`
+            : 'SISTEMI VULNERABILI — SELEZIONA BERSAGLIO',
+      )
+      .setColor(ready ? Css.success : UITheme.amber);
+    for (const row of t.rows) {
+      row.btn.setAlpha(ready ? 1 : 0.42);
+      row.badge.setText(active ? 'IN CORSO' : cd > 0 ? `${cd}s` : '').setVisible(!ready);
+    }
   }
 
   openRepairConsole(kind: SabotageKind, onFixed: () => void): void {
@@ -170,22 +213,13 @@ export class SabotageModal {
 
     const title = this.scene.add.text(mx + 36, my + 32, titles[kind], {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '26px',
+      fontSize: `${uiFontSize(26)}px`,
       fontStyle: '900',
       color: UITheme.amber,
       resolution: 2,
     });
 
-    const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 72,
-      y: my + 50,
-      w: 96,
-      h: 54,
-      label: 'ESC',
-      accent: UITheme.borderCrimson,
-      fontSize: 18,
-      onClick: () => this.close(),
-    });
+    const closeBtn = createModalCloseButton(this.scene, mx + mw - 24, my + 50, () => this.close());
 
     const body = this.scene.add.container(w / 2, h / 2 + 36);
     root.add([backdrop, blocker, panel, title, closeBtn, body]);
@@ -201,7 +235,7 @@ export class SabotageModal {
         const lbl = this.scene.add
           .text(bx, 118, states[idx] ? 'ON' : 'OFF', {
             fontFamily: UITheme.fontMono,
-            fontSize: '22px',
+            fontSize: `${uiFontSize(22)}px`,
             fontStyle: '700',
             color: '#ffffff',
             resolution: 2,
@@ -226,7 +260,7 @@ export class SabotageModal {
       const info = this.scene.add
         .text(0, -135, 'ATTIVA I 3 BLOCCHI MAGNETICI DI SICUREZZA', {
           fontFamily: UITheme.fontMono,
-          fontSize: '22px',
+          fontSize: `${uiFontSize(22)}px`,
           color: '#f8fafc',
           resolution: 2,
         })
@@ -243,7 +277,7 @@ export class SabotageModal {
         const pTxt = this.scene.add
           .text(bx, 22, `LOCK ${i + 1}`, {
             fontFamily: UITheme.fontDisplay,
-            fontSize: '20px',
+            fontSize: `${uiFontSize(20)}px`,
             fontStyle: '900',
             color: '#ffffff',
             resolution: 2,

@@ -9,7 +9,22 @@ export type PatchNote = {
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
     version: APP_VERSION,
-    title: `Novità v${APP_VERSION} — Edizione Definitiva + App Android APK`,
+    title: `Novità v${APP_VERSION} — Mappe Giganti, Profondità 2.5D & Bot Investigatori`,
+    bullets: [
+      'Tutte e 4 le mappe rifatte in grande (112×76): stanze spaziose, corridoi ad anello e porte che non intrappolano più nessuno',
+      'Effetto 3D potenziato: muri a doppia altezza con cornici, ombre profonde, fasci di luce dal soffitto e arredi estrusi',
+      'Porte blindate 3D con pannelli scorrevoli e spie di stato',
+      'Meno lag: un unico atlante di sprite, nebbia della visione morbida e particelle a zero allocazioni',
+      'Bot più intelligenti: navigazione fluida a 8 direzioni, testimoni reali di uccisioni, condotti e MedScan, autopsie del Medico in chat',
+      'Ospiti dell’Eclissi più astuti (trappole con le porte, niente abilità davanti ai testimoni) e voti basati sulle prove',
+      'Interfaccia ridisegnata: Menu, Armeria, Lobby con miniature delle mappe, Riunione e HUD con icone vettoriali e pulsanti radiali',
+      'Chat vocale di prossimità sistemata: ora tutti si sentono con tutti; si attiva da Opzioni → Chat Vocale di Prossimità',
+      'Multiplayer aggiornato al protocollo v3: aggiorna gioco e APK per giocare insieme',
+    ],
+  },
+  {
+    version: '1.2.0',
+    title: 'Novità v1.2.0 — Edizione Definitiva + App Android APK',
     bullets: [
       'App Android (.APK) ottimizzata scaricabile direttamente dal sito mobile con cross-play P2P!',
       'Nuova 4ª mappa: Complesso Security-87 (palco, arcade, doppie porte sicurezza e CCTV)',
@@ -17,7 +32,7 @@ export const PATCH_NOTES: readonly PatchNote[] = [
       'Nuovo Ruolo Eclissi: Entità dietro il Massacro (Overdrive 18s con velocità +32% e Ascia Plasma)',
       'Armeria a 7 livelli: 18 tute, 7 pattern corazza, 8 visori, 16 caschi, 7 collo, 7 mano, 6 zaini + Preset 1-Click',
       'Motore musicale rifatto con melodie a 16 battute, batteria synth e temi stagionali (Halloween / Inverno)',
-      'Chat vocale di prossimità WebRTC (opt-in microfono), Menu Pausa, Opzioni prestazioni/touch e crediti Only_G4bb0 & Kiri',
+      'Chat vocale di prossimità WebRTC (opt-in microfono), Menu Pausa e Opzioni prestazioni/touch',
     ],
   },
   {
@@ -46,5 +61,5 @@ export function latestPatchNotes(): PatchNote {
 
 export function creditsBlurb(): string {
   const collab = APP_COLLABORATORS.map((c) => `${c.name} (${c.role})`).join('  •  ');
-  return `Creatore: ${APP_CREATOR}   |   Collaborazione: ${collab}`;
+  return collab ? `Creatore: ${APP_CREATOR}   |   Collaborazione: ${collab}` : `Creatore: ${APP_CREATOR}`;
 }

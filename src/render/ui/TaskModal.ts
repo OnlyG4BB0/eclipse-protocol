@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { SoundEngine } from '../../audio/SoundEngine';
 import { TASK_TEMPLATES } from '../../content/tasks';
 import type { TaskKind } from '../../types';
-import { createSciFiButton, drawSciFiPanel, UITheme } from './Theme';
+import { createModalCloseButton, createSciFiButton, drawSciFiPanel, UITheme } from './Theme';
+import { uiFontSize } from '../viewport';
 
 export class TaskModal {
   private readonly scene: Phaser.Scene;
@@ -53,32 +54,23 @@ export class TaskModal {
 
     const title = this.scene.add.text(mx + 38, my + 28, tpl.title.toUpperCase(), {
       fontFamily: UITheme.fontDisplay,
-      fontSize: '28px',
+      fontSize: `${uiFontSize(28)}px`,
       fontStyle: '900',
       color: UITheme.cyan,
       resolution: 2,
     });
     const sub = this.scene.add.text(mx + 38, my + 68, tpl.subtitle, {
       fontFamily: UITheme.fontBody,
-      fontSize: '23px',
+      fontSize: `${uiFontSize(23)}px`,
       fontStyle: '600',
       color: UITheme.textMuted,
       resolution: 2,
     });
 
-    const closeBtn = createSciFiButton(this.scene, {
-      x: mx + mw - 72,
-      y: my + 50,
-      w: 96,
-      h: 54,
-      label: 'ESC',
-      accent: UITheme.borderCrimson,
-      fontSize: 18,
-      onClick: () => {
-        SoundEngine.playSfx('ui_back');
-        this.close();
-        onCancel();
-      },
+    const closeBtn = createModalCloseButton(this.scene, mx + mw - 24, my + 50, () => {
+      SoundEngine.playSfx('ui_back');
+      this.close();
+      onCancel();
     });
 
     const body = this.scene.add.container(mx + mw / 2, my + mh / 2 + 36);
@@ -89,7 +81,7 @@ export class TaskModal {
       const okBanner = this.scene.add
         .text(0, 0, '✓ PROTOCOLLO COMPLETATO', {
           fontFamily: UITheme.fontDisplay,
-          fontSize: '36px',
+          fontSize: `${uiFontSize(36)}px`,
           fontStyle: '900',
           color: '#38ef7d',
           backgroundColor: 'rgba(6, 18, 28, 0.96)',
@@ -275,7 +267,7 @@ export class TaskModal {
     const hint = this.scene.add
       .text(0, -195, `SEQUENZA: ${seq.map((n) => n + 1).join('  -  ')}`, {
         fontFamily: UITheme.fontMono,
-        fontSize: '28px',
+        fontSize: `${uiFontSize(28)}px`,
         fontStyle: '700',
         color: '#ffb703',
         resolution: 2,
@@ -296,7 +288,7 @@ export class TaskModal {
       const lbl = this.scene.add
         .text(bx, by, `${i + 1}`, {
           fontFamily: UITheme.fontDisplay,
-          fontSize: '34px',
+          fontSize: `${uiFontSize(34)}px`,
           fontStyle: '900',
           color: '#eef6ff',
           resolution: 2,
@@ -405,7 +397,7 @@ export class TaskModal {
     const status = this.scene.add
       .text(0, 165, 'AVVIA SCANSIONE BIOMETRICA', {
         fontFamily: UITheme.fontMono,
-        fontSize: '22px',
+        fontSize: `${uiFontSize(22)}px`,
         fontStyle: '700',
         color: '#38ef7d',
         resolution: 2,

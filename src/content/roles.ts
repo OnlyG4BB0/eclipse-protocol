@@ -36,7 +36,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     team: 'crew',
     tagline: 'Autorizzato ad attraversare le griglie di manutenzione.',
     description:
-      'Puoi entrare nelle griglie di ventilazione per spostarti rapidamente o sorprendere un Parassita, con tempo e ricarica limitati.',
+      'Puoi entrare nelle griglie di ventilazione per spostarti rapidamente o sorprendere un Ospite, con tempo e ricarica limitati.',
     abilityLabel: 'CONDOTTO',
     color: '#64e9fa',
   },
@@ -93,19 +93,19 @@ export const ROLES: Record<RoleId, RoleDef> = {
     id: 'slaughter',
     name: 'L’Entità dietro il Massacro',
     team: 'eclipse',
-    tagline: 'Attiva SPRING-OVERDRIVE: corazza dorata, Ascia Plasma e +32% velocità!',
+    tagline: 'Scatena la FURIA: corazza dorata, Ascia Plasma e +32% velocità!',
     description:
       'Ruolo Collab speciale: premi [X] per scatenare per 18 secondi la forma Spring-Mech con Ascia al Plasma e scatto potenziato (ricarica 30s).',
-    abilityLabel: 'SPRING-OVERDRIVE',
+    abilityLabel: 'FURIA',
     color: '#c084fc',
   },
   anomaly: {
     id: 'anomaly',
     name: 'Anomalia Paradosso',
     team: 'neutral',
-    tagline: 'Fatti espellere ai voti per scatenare il collasso.',
+    tagline: 'Fatti espellere ai voti e vinci da solo.',
     description:
-      'Non appartieni né all’equipaggio né ai Parassiti. Non puoi uccidere, ma se ti fai votare ed espellere in riunione vinci la partita da solo!',
+      'Non appartieni né all’equipaggio né agli Ospiti. Non puoi uccidere, ma se ti fai votare ed espellere in riunione vinci la partita da solo!',
     color: '#f59e0b',
   },
 };
@@ -125,4 +125,21 @@ export const TOGGLEABLE_ROLES: readonly RoleId[] = [
 
 export function isEclipseTeam(role: RoleId): boolean {
   return ROLES[role].team === 'eclipse';
+}
+
+/** Longest label that fits a secondary radial action button at its minimum font size. */
+export const RADIAL_LABEL_MAX_CHARS = 10;
+
+/** Short labels for the HUD's ability button (the full abilityLabel can be too long). */
+export const ABILITY_SHORT_LABELS: Partial<Record<RoleId, string>> = {
+  wraith: 'MIMETISMO',
+  mimic: 'MUTAZIONE',
+  slaughter: 'FURIA',
+  tracker: 'RADAR',
+  guardian: 'SCUDO',
+};
+
+/** Label shown on the radial ability button for a role. */
+export function abilityShortLabel(role: RoleId): string {
+  return ABILITY_SHORT_LABELS[role] ?? (ROLES[role].abilityLabel ?? 'ABILITÀ').split(' ')[0] ?? 'ABILITÀ';
 }

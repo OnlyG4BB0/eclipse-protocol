@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ECLIPSE PROTOCOL — Deduzione sociale sci-fi in Pixel Art 2.5D</title>
+    <meta
+      name="description"
+      content="ECLIPSE PROTOCOL è un gioco di deduzione sociale sci-fi e cosmic horror in Pixel Art HD 2.5D: Equipaggio contro Eclissi su 4 stazioni giganti, 10 ruoli, bot tattici, multiplayer P2P cross-play e chat vocale di prossimità. Gratis nel browser e su Android."
+    />
+    <meta name="theme-color" content="#05070f" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="canonical" href="https://eclipse-protocol-game.github.io/presentazione/" />
+    <link rel="icon" type="image/svg+xml" href="../icon.svg" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="it_IT" />
+    <meta property="og:site_name" content="ECLIPSE PROTOCOL" />
+    <meta property="og:title" content="ECLIPSE PROTOCOL — Qualcuno a bordo non è più umano" />
+    <meta
+      property="og:description"
+      content="Deduzione sociale sci-fi in Pixel Art 2.5D: 4 stazioni giganti, 10 ruoli, bot tattici e multiplayer P2P cross-play. Gioca subito nel browser."
+    />
+    <meta property="og:url" content="https://eclipse-protocol-game.github.io/presentazione/" />
+    <meta property="og:image" content="https://eclipse-protocol-game.github.io/presentazione/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Il logo ECLIPSE PROTOCOL con l’anello dell’eclissi e una squadra di operativi in pixel art" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ECLIPSE PROTOCOL — Qualcuno a bordo non è più umano" />
+    <meta
+      name="twitter:description"
+      content="Deduzione sociale sci-fi in Pixel Art 2.5D: 4 stazioni, 10 ruoli, bot tattici, cross-play P2P e chat vocale di prossimità."
+    />
+    <meta name="twitter:image" content="https://eclipse-protocol-game.github.io/presentazione/og.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="preload" as="image" href="./img/sprites/crimson-parasite.png" />
+    <script type="module" src="/src/landing/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#contenuto">Salta al contenuto</a>
+
+    <header class="topbar" id="top">
+      <div class="topbar__in">
+        <a class="brand" href="#top" aria-label="ECLIPSE PROTOCOL, torna all’inizio">
+          <span class="brand__ring" aria-hidden="true"></span>
+          <span class="brand__name">ECLIPSE <b>PROTOCOL</b></span>
+        </a>
+        <nav class="topnav" aria-label="Sezioni">
+          <a href="#protocollo">Il gioco</a>
+          <a href="#stazioni">Mappe</a>
+          <a href="#ruoli">Ruoli</a>
+          <a href="#armeria">Armeria</a>
+          <a href="#multiplayer">Multiplayer</a>
+          <a href="#lavoro">Il lavoro</a>
+        </nav>
+        <a class="btn btn--sm btn--primary" href="../">Gioca ora</a>
+      </div>
+    </header>
+
+    <main id="contenuto">
+      <!-- ============================== HERO ============================== -->
+      <section class="hero" aria-labelledby="hero-title">
+        <canvas class="hero__stars" aria-hidden="true"></canvas>
+        <div class="hero__grid">
+          <div class="hero__copy">
+            <p class="kicker kicker--crimson">Operazione Helios // Anomalia cosmica</p>
+            <h1 id="hero-title" class="hero__title">
+              <span class="hero__eclipse-word">ECLIPSE</span>
+              <span class="hero__protocol-word">PROTOCOL</span>
+            </h1>
+            <p class="hero__lead">
+              Un gioco di <strong>deduzione sociale sci-fi e cosmic horror</strong> in Pixel Art HD 2.5D. Completa
+              i protocolli con l’Equipaggio, smaschera gli Ospiti dell’Eclissi&nbsp;— oppure diventa uno di loro.
+            </p>
+            <div class="hero__cta">
+              <a class="btn btn--primary btn--xl" href="../">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>
+                <span>GIOCA ORA<small>Nel browser, subito</small></span>
+              </a>
+              <a class="btn btn--apk btn--xl" href="../downloads/eclipse-protocol.apk" download="eclipse-protocol.apk">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0-4.5-4.5M12 14l4.5-4.5M4 17v3h16v-3" /></svg>
+                <span>Scarica APK Android<small>Cross-play con il web</small></span>
+              </a>
+            </div>
+            <ul class="hero__meta" aria-label="In breve">
+              <li><b>v1.3.0</b></li>
+              <li>Da 4 a 10 operativi</li>
+              <li>Bot offline o online P2P</li>
+              <li>PC · Mobile · Android</li>
+            </ul>
+          </div>
+
+          <div class="hero__eclipse" aria-hidden="true">
+            <div class="eclipse">
+              <div class="eclipse__corona"></div>
+              <div class="eclipse__orbit eclipse__orbit--a"></div>
+              <div class="eclipse__orbit eclipse__orbit--b"></div>
+              <div class="eclipse__disc"></div>
+              <div
+                class="sprite-anim sprite-anim--parasite eclipse__lurker"
+                style="background-image: url(./img/sprites/crimson-parasite.png)"
+              ></div>
+              <span class="eclipse__tag eclipse__tag--a">ANOMALIA RILEVATA</span>
+              <span class="eclipse__tag eclipse__tag--b">BIO-SEGNALE 0,0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="parade" role="img" aria-label="Una squadra di operativi in tute colorate attraversa il ponte della stazione">
+          <div class="parade__floor"></div>
+          <div class="walker" style="--d: 0; background-image: url(./img/sprites/cobalt-walk.png)"></div>
+          <div class="walker" style="--d: 1; background-image: url(./img/sprites/preset-spring-walk.png)"></div>
+          <div class="walker" style="--d: 2; background-image: url(./img/sprites/emerald-walk.png)"></div>
+          <div class="walker" style="--d: 3; background-image: url(./img/sprites/preset-ghost-walk.png)"></div>
+          <div class="walker" style="--d: 4; background-image: url(./img/sprites/amber-walk.png)"></div>
+          <div class="walker" style="--d: 5; background-image: url(./img/sprites/titanium-walk.png)"></div>
+          <div class="walker" style="--d: 6; background-image: url(./img/sprites/preset-freddy-walk.png)"></div>
+          <div class="walker" style="--d: 7; background-image: url(./img/sprites/amethyst-walk.png)"></div>
+        </div>
+      </section>
+
+      <!-- ============================== FACTS ============================== -->
+      <section class="facts" aria-label="I numeri del gioco">
+        <ul class="facts__list">
+          <li><b>4</b><span>stazioni giganti da 112×76 tile</span></li>
+          <li><b>10</b><span>ruoli giocabili in 3 fazioni</span></li>
+          <li><b>18</b><span>tute, 16 caschi e 6 set Collab</span></li>
+          <li><b>P2P</b><span>cross-play Web ↔ Android</span></li>
+          <li><b>Voce</b><span>chat di prossimità WebRTC</span></li>
+        </ul>
+      </section>
+
+      <!-- ============================== 01 PROTOCOLLO ============================== -->
+      <section class="section" id="protocollo" aria-labelledby="protocollo-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">01</span>
+            <p class="kicker">Il protocollo</p>
+            <h2 id="protocollo-title">Qualcuno a bordo non è più umano.</h2>
+            <p class="sec-head__lead">
+              Un’eclissi cosmica ha aperto una breccia nella stazione. Alcuni operativi sono stati assimilati e ora
+              indossano la stessa tuta di tutti gli altri. Ogni partita è una corsa contro il tempo, una caccia
+              all’indizio e una discussione accesa al tavolo della riunione.
+            </p>
+          </header>
+
+          <div class="factions">
+            <article class="faction faction--crew">
+              <img class="px faction__sprite" src="./img/sprites/emerald.png" width="48" height="64" alt="" />
+              <p class="faction__team">Fazione</p>
+              <h3>Equipaggio</h3>
+              <p>
+                Completa i protocolli tecnici nelle stanze, controlla telecamere e sensori, ripara i sabotaggi e
+                convoca la riunione d’emergenza quando qualcosa non torna.
+              </p>
+              <p class="faction__win"><b>Vittoria:</b> barra dei protocolli al 100% oppure tutti gli Ospiti espulsi.</p>
+            </article>
+            <article class="faction faction--eclipse">
+              <img class="px faction__sprite" src="./img/sprites/crimson-parasite-0.png" width="64" height="68" alt="" />
+              <p class="faction__team">Fazione</p>
+              <h3>Eclissi</h3>
+              <p>
+                Gli Ospiti dell’Eclissi sembrano comuni tecnici: assimilano le vittime isolate, viaggiano nei condotti,
+                sigillano le paratie e sabotano i sistemi vitali — blackout ottico, jamming comunicazioni e collasso
+                critico del nucleo.
+              </p>
+              <p class="faction__win"><b>Vittoria:</b> parità numerica con l’equipaggio o collasso critico non disinnescato.</p>
+            </article>
+            <article class="faction faction--neutral">
+              <img class="px faction__sprite" src="./img/sprites/gold-dance.png" width="48" height="64" alt="" />
+              <p class="faction__team">Fazione solitaria</p>
+              <h3>Anomalia</h3>
+              <p>
+                Non appartiene a nessuna fazione e non può uccidere: se riesce a farsi votare ed espellere in
+                riunione, vince la partita da sola.
+              </p>
+            </article>
+          </div>
+
+          <ol class="loop" aria-label="Il ciclo di una partita">
+            <li><span>1</span><b>Esplora</b>Muoviti tra stanze e corridoi ad anello, completa i protocolli.</li>
+            <li><span>2</span><b>Indaga</b>Corpi, telecamere, sensori, bio-sonar: ogni mappa ha i suoi indizi.</li>
+            <li><span>3</span><b>Discuti</b>Segnala un corpo o premi il pulsante d’emergenza: si apre la riunione.</li>
+            <li><span>4</span><b>Vota</b>Espelli il sospetto dall’airlock. Sbagliare costa caro.</li>
+          </ol>
+
+          <div class="shots-duo">
+            <figure class="shot shot--wide">
+              <img
+                src="./img/shots/helios-mensa-800.webp"
+                srcset="./img/shots/helios-mensa-800.webp 800w, ./img/shots/helios-mensa.webp 1600w"
+                sizes="(min-width: 1200px) 1120px, 92vw"
+                width="1600"
+                height="900"
+                loading="lazy"
+                decoding="async"
+                alt="Partita sulla Stazione Helios-IX: operativi nel Ponte Mensa attorno al tavolo olografico, con lista dei protocolli e minimappa nell’HUD"
+              />
+              <figcaption>Ponte Mensa, Stazione Helios-IX — HUD con protocolli, minimappa e pulsanti d’azione.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="./img/shots/erebus-assimilazione-800.webp"
+                srcset="./img/shots/erebus-assimilazione-800.webp 800w, ./img/shots/erebus-assimilazione.webp 1600w"
+                sizes="(min-width: 1240px) 360px, (min-width: 901px) 30vw, (min-width: 641px) 46vw, 92vw"
+                width="1600"
+                height="900"
+                loading="lazy"
+                decoding="async"
+                alt="Cutscene di assimilazione: un Ospite dell’Eclissi in forma parassita colpisce un operativo"
+              />
+              <figcaption>Assimilazione bio-cosmica: la cutscene dell’Eclissi.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="./img/shots/s87-riunione-800.webp"
+                srcset="./img/shots/s87-riunione-800.webp 800w, ./img/shots/s87-riunione.webp 1600w"
+                sizes="(min-width: 1240px) 360px, (min-width: 901px) 30vw, (min-width: 641px) 46vw, 92vw"
+                width="1600"
+                height="900"
+                loading="lazy"
+                decoding="async"
+                alt="Riunione d’emergenza: griglia degli operativi a sinistra e canale di bordo con gli alibi dei bot a destra"
+              />
+              <figcaption>Riunione d’emergenza: i bot raccontano dove erano e chi hanno incrociato.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="./img/shots/helios-allarme-800.webp"
+                srcset="./img/shots/helios-allarme-800.webp 800w, ./img/shots/helios-allarme.webp 1600w"
+                sizes="(min-width: 1240px) 360px, (min-width: 901px) 30vw, (min-width: 641px) 46vw, 92vw"
+                width="1600"
+                height="900"
+                loading="lazy"
+                decoding="async"
+                alt="Sala Reattore inondata di luce rossa durante l’allerta di collasso del nucleo"
+              />
+              <figcaption>Collasso critico in Sala Reattore: 42 secondi per disinnescarlo.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== 02 STAZIONI ============================== -->
+      <section class="section section--alt" id="stazioni" aria-labelledby="stazioni-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">02</span>
+            <p class="kicker">Le stazioni</p>
+            <h2 id="stazioni-title">Quattro mappe, quattro modi di indagare.</h2>
+            <p class="sec-head__lead">
+              Ogni stazione è grande 112×76 tile, con corridoi ad anello, muri a doppia altezza, arredi estrusi in 3D,
+              fasci di luce dal soffitto e una meccanica di sorveglianza tutta sua.
+            </p>
+          </header>
+
+          <article class="station" style="--accent: #00f5d4">
+            <figure class="station__map">
+              <img
+                src="./img/maps/helios-800.webp"
+                srcset="./img/maps/helios-800.webp 800w, ./img/maps/helios.webp 1600w"
+                sizes="(min-width: 1240px) 667px, (min-width: 901px) 55vw, 92vw"
+                width="1600"
+                height="1087"
+                loading="lazy"
+                decoding="async"
+                alt="Pianta completa della Stazione Helios-IX: 13 stanze collegate da corridoi ad anello"
+              />
+            </figure>
+            <div class="station__info">
+              <p class="station__code">MAPPA 01 · <span>helios</span></p>
+              <h3>Stazione Helios-IX</h3>
+              <p class="station__sub">Incrociatore di Ricerca in Orbita d’Eclissi</p>
+              <p class="station__mech">
+                <span class="chip">Meccanica unica</span>
+                Telecamere CCTV Live in Sicurezza (con LED rosso attivo) + Scanner Biometrico visibile in Infermeria
+              </p>
+              <dl class="station__stats">
+                <div><dt>Stanze</dt><dd>13</dd></div>
+                <div><dt>Condotti</dt><dd>12</dd></div>
+                <div><dt>Telecamere</dt><dd>4</dd></div>
+              </dl>
+              <img
+                class="station__shot"
+                src="./img/shots/helios-laboratorio-800.webp"
+                width="800"
+                height="450"
+                loading="lazy"
+                decoding="async"
+                alt="Operativi nel Laboratorio Astrometrico di Helios-IX illuminato da fasci di luce"
+              />
+            </div>
+          </article>
+
+          <article class="station station--flip" style="--accent: #a78bfa">
+            <figure class="station__map">
+              <img
+                src="./img/maps/erebus-800.webp"
+                srcset="./img/maps/erebus-800.webp 800w, ./img/maps/erebus.webp 1600w"
+                sizes="(min-width: 1240px) 667px, (min-width: 901px) 55vw, 92vw"
+                width="1600"
+                height="1087"
+                loading="lazy"
+                decoding="async"
+                alt="Pianta completa di Villa Erebus: biblioteca, osservatorio, serra, atrio planetario e cripta"
+              />
+            </figure>
+            <div class="station__info">
+              <p class="station__code">MAPPA 02 · <span>erebus</span></p>
+              <h3>Villa Erebus</h3>
+              <p class="station__sub">Maniero-Osservatorio del Primo Contatto</p>
+              <p class="station__mech">
+                <span class="chip">Meccanica unica</span>
+                Registro Sensori Laser in Osservatorio (traccia i passaggi nei corridoi) + Porte di Contenimento
+              </p>
+              <dl class="station__stats">
+                <div><dt>Stanze</dt><dd>12</dd></div>
+                <div><dt>Condotti</dt><dd>8</dd></div>
+                <div><dt>Sensori laser</dt><dd>4</dd></div>
+              </dl>
+              <img
+                class="station__shot"
+                src="./img/shots/erebus-serra-800.webp"
+                width="800"
+                height="450"
+                loading="lazy"
+                decoding="async"
+                alt="La Serra Bioluminescente di Villa Erebus con vasche verdi luminose"
+              />
+            </div>
+          </article>
+
+          <article class="station" style="--accent: #64e9fa">
+            <figure class="station__map">
+              <img
+                src="./img/maps/abyss-800.webp"
+                srcset="./img/maps/abyss-800.webp 800w, ./img/maps/abyss.webp 1600w"
+                sizes="(min-width: 1240px) 667px, (min-width: 901px) 55vw, 92vw"
+                width="1600"
+                height="1087"
+                loading="lazy"
+                decoding="async"
+                alt="Pianta completa della Stazione Abyss-04 con la Cupola Sonar al centro e corridoi diagonali"
+              />
+            </figure>
+            <div class="station__info">
+              <p class="station__code">MAPPA 03 · <span>abyss</span></p>
+              <h3>Stazione Abyss-04</h3>
+              <p class="station__sub">Laboratorio Bio-Abissale a 8.400m di Profondità</p>
+              <p class="station__mech">
+                <span class="chip">Meccanica unica</span>
+                Impulso Bio-Sonar nella Cupola Centrale (rivela i segnali vitali in tutta la base) + Paratie Stagne
+              </p>
+              <dl class="station__stats">
+                <div><dt>Stanze</dt><dd>13</dd></div>
+                <div><dt>Condotti</dt><dd>10</dd></div>
+                <div><dt>Sonar</dt><dd>1</dd></div>
+              </dl>
+              <img
+                class="station__shot"
+                src="./img/shots/abyss-cupola-800.webp"
+                width="800"
+                height="450"
+                loading="lazy"
+                decoding="async"
+                alt="Operativi nella Cupola Sonar di Abyss-04 attorno alla console del bio-sonar"
+              />
+            </div>
+          </article>
+
+          <article class="station station--flip" style="--accent: #ff2a6d">
+            <figure class="station__map">
+              <img
+                src="./img/maps/security87-800.webp"
+                srcset="./img/maps/security87-800.webp 800w, ./img/maps/security87.webp 1600w"
+                sizes="(min-width: 1240px) 667px, (min-width: 901px) 55vw, 92vw"
+                width="1600"
+                height="1087"
+                loading="lazy"
+                decoding="async"
+                alt="Pianta completa del Complesso Security-87: palco, sala feste con tavolate, arcade e ufficio guardia centrale"
+              />
+            </figure>
+            <div class="station__info">
+              <p class="station__code">MAPPA 04 · <span>security87</span></p>
+              <h3>Complesso Security-87</h3>
+              <p class="station__sub">Centro Intrattenimento &amp; Ufficio Sorveglianza Notturna</p>
+              <p class="station__mech">
+                <span class="chip">Meccanica unica</span>
+                Ufficio Centrale con 4 Telecamere CCTV + Doppie Porte di Sicurezza Sigillabili nei corridoi
+              </p>
+              <dl class="station__stats">
+                <div><dt>Stanze</dt><dd>12</dd></div>
+                <div><dt>Condotti</dt><dd>8</dd></div>
+                <div><dt>Telecamere</dt><dd>4</dd></div>
+              </dl>
+              <img
+                class="station__shot"
+                src="./img/shots/s87-sala-feste-800.webp"
+                width="800"
+                height="450"
+                loading="lazy"
+                decoding="async"
+                alt="La Sala Feste del Complesso Security-87 con le tavolate al neon"
+              />
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ============================== 03 RUOLI ============================== -->
+      <section class="section" id="ruoli" aria-labelledby="ruoli-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">03</span>
+            <p class="kicker">I ruoli</p>
+            <h2 id="ruoli-title">Dieci ruoli, ognuno con un segreto.</h2>
+            <p class="sec-head__lead">
+              Ogni ruolo speciale si attiva o disattiva singolarmente nella tab <em>Ruoli speciali</em> della Lobby.
+              Le abilità si usano con <kbd>X</kbd> o con il pulsante radiale su touch.
+            </p>
+          </header>
+
+          <ul class="roles__legend" aria-label="Fazioni">
+            <li class="roles__legend--crew">Equipaggio · 5</li>
+            <li class="roles__legend--eclipse">Eclissi · 4</li>
+            <li class="roles__legend--neutral">Neutrale · 1</li>
+          </ul>
+          <ul class="roles">
+            <li class="role role--crew" style="--c: #00f5d4">
+              <img class="px role__sprite" src="./img/sprites/cobalt.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Equipaggio</p>
+                <h4>Tecnico Astra</h4>
+                <p class="role__tag">Mantieni operativi i sistemi e smaschera gli Ospiti.</p>
+                <p>Completa i protocolli tecnici nelle stanze, usa i terminali di sorveglianza e collabora durante le riunioni d’emergenza.</p>
+              </div>
+            </li>
+            <li class="role role--crew" style="--c: #38ef7d">
+              <img class="px role__sprite" src="./img/sprites/emerald-scan.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Equipaggio</p>
+                <h4>Medico Biometrico <span class="ability">Autopsia HUD</span></h4>
+                <p class="role__tag">Analizza l’istante esatto del decesso sui corpi.</p>
+                <p>Avvicinandoti a una vittima vedi sul tuo HUD da quanti secondi è avvenuta l’assimilazione, fornendo alibi decisivi in riunione.</p>
+              </div>
+            </li>
+            <li class="role role--crew" style="--c: #64e9fa">
+              <img class="px role__sprite" src="./img/sprites/amber.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Equipaggio</p>
+                <h4>Ingegnere di Condotto <span class="ability">Condotto</span></h4>
+                <p class="role__tag">Autorizzato ad attraversare le griglie di manutenzione.</p>
+                <p>Puoi entrare nelle griglie di ventilazione per spostarti rapidamente o sorprendere un Ospite, con tempo e ricarica limitati.</p>
+              </div>
+            </li>
+            <li class="role role--crew" style="--c: #ffb703">
+              <img class="px role__sprite" src="./img/sprites/cyan.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Equipaggio</p>
+                <h4>Analista Radar <span class="ability">Impulso radar</span></h4>
+                <p class="role__tag">Emette impulsi bio-radar attraverso le paratie.</p>
+                <p>Attiva lo Scanner Portatile [X] per rilevare per alcuni secondi le tracce termiche degli operativi vicini anche oltre i muri.</p>
+              </div>
+            </li>
+            <li class="role role--crew" style="--c: #a855f7; --ct: #bd86fa">
+              <img class="px role__sprite" src="./img/sprites/titanium.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Equipaggio</p>
+                <h4>Sentinella Quantica <span class="ability">Scudo quantico</span></h4>
+                <p class="role__tag">Proietta uno scudo energetico su un alleato.</p>
+                <p>Avvicinati a un compagno e attiva [X] per avvolgerlo in una barriera quantica invisibile che bloccherà il prossimo attacco letale.</p>
+              </div>
+            </li>
+            <li class="role role--eclipse" style="--c: #ff2a6d">
+              <img class="px role__sprite" src="./img/sprites/crimson-parasite-0.png" width="64" height="68" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Eclissi</p>
+                <h4>Ospite dell’Eclissi</h4>
+                <p class="role__tag">Sabota la stazione e assimila l’equipaggio nell’ombra.</p>
+                <p>Sembri un comune Tecnico, ma puoi sabotare i sistemi vitali, viaggiare nei condotti e assimilare le vittime isolate.</p>
+              </div>
+            </li>
+            <li class="role role--eclipse role--cloak" style="--c: #e11d48; --ct: #ff5a7e">
+              <img class="px role__sprite" src="./img/sprites/obsidian.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Eclissi</p>
+                <h4>Spettro Fotonico <span class="ability">Mimetismo</span></h4>
+                <p class="role__tag">Piega la luce per diventare temporaneamente invisibile.</p>
+                <p>Oltre ad assimilare e sabotare, premi [X] per attivare il Mimetismo Ottico e svanire alla vista dell’equipaggio per 9 secondi.</p>
+              </div>
+            </li>
+            <li class="role role--eclipse" style="--c: #f43f5e">
+              <img class="px role__sprite" src="./img/sprites/coral-parasite-0.png" width="64" height="68" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Eclissi</p>
+                <h4>Mutaforma Mimico <span class="ability">Mutazione</span></h4>
+                <p class="role__tag">Clona l’identità e la tuta di un altro operativo.</p>
+                <p>Premi [X] vicino a una preda per copiarne il genoma, poi riattiva [X] per assumere il suo aspetto e nome per 14 secondi!</p>
+              </div>
+            </li>
+            <li class="role role--eclipse" style="--c: #c084fc">
+              <img class="px role__sprite" src="./img/sprites/preset-spring.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Eclissi</p>
+                <h4>L’Entità dietro il Massacro <span class="ability">Furia</span></h4>
+                <p class="role__tag">Scatena la FURIA: corazza dorata, Ascia Plasma e +32% velocità!</p>
+                <p>Ruolo Collab speciale: premi [X] per scatenare per 18 secondi la forma Spring-Mech con Ascia al Plasma e scatto potenziato (ricarica 30s).</p>
+              </div>
+            </li>
+            <li class="role role--neutral" style="--c: #f59e0b">
+              <img class="px role__sprite" src="./img/sprites/gold-dance.png" width="48" height="64" alt="" loading="lazy" />
+              <div>
+                <p class="role__team">Neutrale</p>
+                <h4>Anomalia Paradosso</h4>
+                <p class="role__tag">Fatti espellere ai voti e vinci da solo.</p>
+                <p>Non appartieni né all’equipaggio né agli Ospiti. Non puoi uccidere, ma se ti fai votare ed espellere in riunione vinci la partita da solo!</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============================== 04 ARMERIA ============================== -->
+      <section class="section section--alt" id="armeria" aria-labelledby="armeria-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">04</span>
+            <p class="kicker">Armeria &amp; Collab</p>
+            <h2 id="armeria-title">La tua tuta, il tuo alibi.</h2>
+            <p class="sec-head__lead">
+              Sette categorie di personalizzazione e preset Cosplay a un clic. Ogni combinazione viene disegnata al
+              volo, pixel per pixel, con tutte le animazioni: camminata, scansione, saluto, danza, forma Eclissi.
+            </p>
+          </header>
+
+          <ul class="armory-stats" aria-label="Categorie dell’Armeria">
+            <li><b>18</b>tute</li>
+            <li><b>7</b>pattern corazza</li>
+            <li><b>8</b>visori e occhi</li>
+            <li><b>16</b>caschi e maschere</li>
+            <li><b>7</b>accessori collo</li>
+            <li><b>7</b>oggetti in mano</li>
+            <li><b>6</b>moduli schiena</li>
+          </ul>
+
+          <h3 class="armory__title">Preset Collab &amp; Cosplay</h3>
+          <ul class="presets">
+            <li>
+              <div class="sprite-anim sprite-anim--idle" style="background-image: url(./img/sprites/preset-spring-idle.png)" role="img" aria-label="Operativo con il preset Spring-Mech: tuta oro, maschera dorata e Ascia Plasma"></div>
+              <b>Spring-Mech</b>
+            </li>
+            <li>
+              <div class="sprite-anim sprite-anim--idle" style="background-image: url(./img/sprites/preset-purple-idle.png)" role="img" aria-label="Operativo con il preset Guardia Viola: tuta viola, berretto da guardia e cravatta con badge"></div>
+              <b>Guardia Viola</b>
+            </li>
+            <li>
+              <div class="sprite-anim sprite-anim--idle" style="background-image: url(./img/sprites/preset-ghost-idle.png)" role="img" aria-label="Operativo con il preset Ghost-Mask: maschera bianca, mantello nero e lama fotonica"></div>
+              <b>Ghost-Mask</b>
+            </li>
+            <li>
+              <div class="sprite-anim sprite-anim--idle" style="background-image: url(./img/sprites/preset-fredbear-idle.png)" role="img" aria-label="Operativo con il preset Fredbear-Unit: elmo orso dorato, cilindro viola e microfono"></div>
+              <b>Fredbear-Unit</b>
+            </li>
+            <li>
+              <div class="sprite-anim sprite-anim--idle" style="background-image: url(./img/sprites/preset-freddy-idle.png)" role="img" aria-label="Operativo con il preset Freddy-Unit: elmo orso cioccolato, cilindro nero e microfono"></div>
+              <b>Freddy-Unit</b>
+            </li>
+            <li>
+              <div class="sprite-anim sprite-anim--idle" style="background-image: url(./img/sprites/preset-oni-idle.png)" role="img" aria-label="Operativo con il preset Cyber-Oni: maschera da samurai con corna e katana sulla schiena"></div>
+              <b>Cyber-Oni</b>
+            </li>
+          </ul>
+
+          <div class="armory-split">
+            <figure class="shot">
+              <img
+                src="./img/shots/ui-armeria-800.webp"
+                srcset="./img/shots/ui-armeria-800.webp 800w, ./img/shots/ui-armeria.webp 1600w"
+                sizes="(min-width: 1240px) 655px, (min-width: 901px) 54vw, 92vw"
+                width="1600"
+                height="900"
+                loading="lazy"
+                decoding="async"
+                alt="Schermata dell’Armeria Astra: anteprima dell’operativo, schede delle categorie e griglia dei colori delle tute"
+              />
+              <figcaption>L’Armeria Astra con anteprima animata e modalità Idle, Corsa, Scan, Saluto, Danza ed Eclissi.</figcaption>
+            </figure>
+            <div class="suits" aria-label="Alcune combinazioni di tute">
+              <img class="px" src="./img/sprites/cobalt.png" width="48" height="64" alt="Tuta Cobalto Astra con antenna" loading="lazy" />
+              <img class="px" src="./img/sprites/crimson.png" width="48" height="64" alt="Tuta Cremisi Marte con cresta da comandante e jetpack" loading="lazy" />
+              <img class="px" src="./img/sprites/emerald.png" width="48" height="64" alt="Tuta Smeraldo Bio con respiratore Bio-Hazard" loading="lazy" />
+              <img class="px" src="./img/sprites/amber.png" width="48" height="64" alt="Tuta Ambra Solare mimetica con visore tri-ottico" loading="lazy" />
+              <img class="px" src="./img/sprites/titanium.png" width="48" height="64" alt="Tuta Titanio Bianco con berretto da ammiraglio e ali olografiche" loading="lazy" />
+              <img class="px" src="./img/sprites/amethyst.png" width="48" height="64" alt="Tuta Ametista Nebula con aureola" loading="lazy" />
+              <img class="px" src="./img/sprites/cyan.png" width="48" height="64" alt="Tuta Ciano Criogenico con micro-drone" loading="lazy" />
+              <img class="px" src="./img/sprites/coral.png" width="48" height="64" alt="Tuta Corallo Plasma con corna Valkyrie" loading="lazy" />
+              <img class="px" src="./img/sprites/gold.png" width="48" height="64" alt="Tuta Oro Comando con giunti mecha" loading="lazy" />
+              <img class="px" src="./img/sprites/obsidian.png" width="48" height="64" alt="Tuta Ossidiana Stealth con cristallo d’Eclissi e mantello" loading="lazy" />
+              <img class="px" src="./img/sprites/indigo.png" width="48" height="64" alt="Tuta Indaco Abissale con pattern nebula" loading="lazy" />
+              <img class="px" src="./img/sprites/lime.png" width="48" height="64" alt="Tuta Isotopo Lime con casco standard" loading="lazy" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== 05 COME SI GIOCA ============================== -->
+      <section class="section" id="come-si-gioca" aria-labelledby="gioca-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">05</span>
+            <p class="kicker">Come si gioca</p>
+            <h2 id="gioca-title">Entra, scegli la stazione, avvia il protocollo.</h2>
+          </header>
+
+          <div class="howto">
+            <ol class="steps">
+              <li>
+                <b>Apri il gioco</b>
+                Nel browser di PC o telefono, oppure installa l’APK Android. Nessun account richiesto.
+              </li>
+              <li>
+                <b>Gioca con i bot o con gli amici</b>
+                <em>Gioca con i bot</em> avvia subito una partita offline; <em>Crea stanza</em> genera un codice da
+                condividere.
+              </li>
+              <li>
+                <b>Configura la missione</b>
+                Nel briefing scegli mappa, regole (Ospiti, bot, ricarica, task) e quali ruoli speciali attivare.
+              </li>
+              <li>
+                <b>Sopravvivi alla riunione</b>
+                Discuti in chat, ascolta gli alibi dei bot e vota. Gli spettri continuano a parlare tra loro.
+              </li>
+            </ol>
+
+            <div class="controls">
+              <h3>Controlli</h3>
+              <table>
+                <caption class="sr-only">Tasti da tastiera e azioni corrispondenti</caption>
+                <thead>
+                  <tr><th scope="col">Tasto</th><th scope="col">Azione</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><kbd>WASD</kbd> / Frecce / Joystick touch</td><td>Movimento</td></tr>
+                  <tr><td><kbd>E</kbd> / <kbd>Spazio</kbd></td><td>Usa terminale / Completa task / Ripara sabotaggio</td></tr>
+                  <tr><td><kbd>R</kbd></td><td>Segnala corpo / Convoca riunione d’emergenza</td></tr>
+                  <tr><td><kbd>Q</kbd></td><td>Assimila bersaglio <i>(Ospiti dell’Eclissi)</i></td></tr>
+                  <tr><td><kbd>F</kbd> / <kbd>C</kbd></td><td>Entra/Esci dal condotto / Cambia uscita</td></tr>
+                  <tr><td><kbd>X</kbd></td><td>Attiva abilità del ruolo speciale</td></tr>
+                  <tr><td><kbd>V</kbd></td><td>Menu Sabotaggi &amp; Sigilla Paratie <i>(Ospiti dell’Eclissi)</i></td></tr>
+                  <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Emote sincronizzate (Saluto, Sospetto, Danza Zero-G, Scansione)</td></tr>
+                  <tr><td><kbd>M</kbd></td><td>Mappa Tattica della stazione</td></tr>
+                  <tr><td><kbd>Esc</kbd></td><td>Pausa / Chiudi finestra</td></tr>
+                </tbody>
+              </table>
+              <p class="controls__touch">
+                Su telefono: joystick virtuale, pulsanti radiali contestuali e rotazione automatica in orizzontale.
+              </p>
+            </div>
+          </div>
+
+          <figure class="shot shot--tactical">
+            <img
+              src="./img/shots/helios-mappa-tattica-800.webp"
+              srcset="./img/shots/helios-mappa-tattica-800.webp 800w, ./img/shots/helios-mappa-tattica.webp 1600w"
+              sizes="(min-width: 1200px) 1100px, 92vw"
+              width="1600"
+              height="900"
+              loading="lazy"
+              decoding="async"
+              alt="Mappa tattica della Stazione Helios-IX con stanze, task da completare, pulsante d’emergenza e condotti"
+            />
+            <figcaption>Mappa tattica [M]: stanze, task da completare, sabotaggi attivi, pulsante d’emergenza e condotti.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- ============================== 06 MULTIPLAYER ============================== -->
+      <section class="section section--alt" id="multiplayer" aria-labelledby="mp-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">06</span>
+            <p class="kicker">Multiplayer</p>
+            <h2 id="mp-title">Un codice di 5 caratteri. Nessun server di gioco.</h2>
+            <p class="sec-head__lead">
+              Le partite online viaggiano peer-to-peer su WebRTC: chi crea la stanza fa da host, gli altri entrano
+              con il codice o con un link d’invito diretto. Browser su PC, browser su telefono e app Android giocano
+              insieme.
+            </p>
+          </header>
+
+          <div class="mp">
+            <div class="mp__cards">
+              <article class="mp-card">
+                <p class="mp-card__code" aria-label="Esempio di codice stanza">K7Q2X</p>
+                <h3>Codici stanza</h3>
+                <p>Crea stanza genera un codice a 5 caratteri; Entra con codice ti porta nella lobby di un amico. Oppure condividi il link <code>?room=CODICE</code>.</p>
+              </article>
+              <article class="mp-card">
+                <div class="mp-card__icons" aria-hidden="true"><span>PC</span><span>Mobile</span><span>APK</span></div>
+                <h3>Cross-play totale</h3>
+                <p>PC Browser ↔ Mobile Browser ↔ App Android APK nella stessa stanza, con lo stesso protocollo multiplayer.</p>
+              </article>
+              <article class="mp-card">
+                <div class="mp-card__wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <h3>Voce di prossimità</h3>
+                <p>Chat vocale WebRTC spaziale e opzionale: senti chi ti sta vicino nella stazione. Si attiva da <em>Opzioni → Chat Vocale di Prossimità</em>.</p>
+              </article>
+              <article class="mp-card">
+                <img class="px mp-card__bot" src="./img/sprites/lime.png" width="48" height="64" alt="" loading="lazy" />
+                <h3>Bot investigatori</h3>
+                <p>Mancano giocatori? I bot tattici riempiono la stanza: si muovono con pathfinding A*, testimoniano ciò che vedono e votano sulle prove.</p>
+              </article>
+            </div>
+            <div class="mp__phone">
+              <figure class="phone">
+                <div class="phone__frame">
+                  <img
+                    src="./img/shots/phone-hud.webp"
+                    width="1200"
+                    height="555"
+                    loading="lazy"
+                    decoding="async"
+                    alt="Partita su telefono in orizzontale: joystick virtuale a sinistra, pulsanti radiali Sabota, Assimila, Condotto e Usa a destra"
+                  />
+                </div>
+                <figcaption>HUD touch su telefono: joystick, pulsanti radiali ed emote.</figcaption>
+              </figure>
+              <figure class="phone">
+                <div class="phone__frame">
+                  <img
+                    src="./img/shots/phone-lobby.webp"
+                    width="1200"
+                    height="555"
+                    loading="lazy"
+                    decoding="async"
+                    alt="Lobby su telefono: squadra operativa con bot a sinistra, selezione della mappa con miniature a destra"
+                  />
+                </div>
+                <figcaption>Briefing di missione con miniature delle mappe.</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== 07 IL LAVORO ============================== -->
+      <section class="section" id="lavoro" aria-labelledby="lavoro-title">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="sec-head__num" aria-hidden="true">07</span>
+            <p class="kicker">Dietro le quinte // Il lavoro</p>
+            <h2 id="lavoro-title">La revisione v1.3, in numeri.</h2>
+            <p class="sec-head__lead">
+              La versione 1.3 ha ricostruito da zero le mappe, il renderer 2.5D, l’intelligenza dei bot e
+              l’interfaccia. Tutto in Phaser 3 + TypeScript, compilato con Vite e impacchettato per Android con
+              Capacitor.
+            </p>
+          </header>
+
+          <div class="numbers">
+            <div class="numbers__big">
+              <p class="big-stat"><span>72×50</span><i aria-hidden="true">→</i><b>112×76</b></p>
+              <p class="numbers__caption">tile per mappa: stanze spaziose, corridoi ad anello e porte che non intrappolano più nessuno.</p>
+              <ul class="stat-row">
+                <li><b>134</b>test automatici</li>
+                <li><b>60</b>FPS di obiettivo</li>
+                <li><b>A*</b>navigazione bot a 8 direzioni</li>
+              </ul>
+            </div>
+            <div class="area" aria-labelledby="area-title">
+              <h3 id="area-title">Superficie calpestabile <small>(tile, v1.2 → v1.3)</small></h3>
+              <ul class="area__list">
+                <li style="--a: 1517; --b: 3754">
+                  <span class="area__name">Helios-IX</span>
+                  <span class="area__bars" aria-hidden="true"><i class="area__old"></i><i class="area__new"></i></span>
+                  <span class="area__nums">1.517 → <b>3.754</b></span>
+                </li>
+                <li style="--a: 1603; --b: 3542">
+                  <span class="area__name">Villa Erebus</span>
+                  <span class="area__bars" aria-hidden="true"><i class="area__old"></i><i class="area__new"></i></span>
+                  <span class="area__nums">1.603 → <b>3.542</b></span>
+                </li>
+                <li style="--a: 1618; --b: 3717">
+                  <span class="area__name">Abyss-04</span>
+                  <span class="area__bars" aria-hidden="true"><i class="area__old"></i><i class="area__new"></i></span>
+                  <span class="area__nums">1.618 → <b>3.717</b></span>
+                </li>
+                <li style="--a: 1701; --b: 3824">
+                  <span class="area__name">Security-87</span>
+                  <span class="area__bars" aria-hidden="true"><i class="area__old"></i><i class="area__new"></i></span>
+                  <span class="area__nums">1.701 → <b>3.824</b></span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <ul class="tech">
+            <li>
+              <h3>Atlante di sprite</h3>
+              <p>Tutti i fotogrammi di ogni look finiscono in pagine condivise da 1024×1024: un’intera lobby si disegna con una manciata di texture GPU.</p>
+            </li>
+            <li>
+              <h3>Nebbia morbida</h3>
+              <p>La visione dell’operativo è un cono raycast con bordo sfumato, senza maschera stencil: più bella e più leggera.</p>
+            </li>
+            <li>
+              <h3>Pool di particelle</h3>
+              <p>Scintille, bolle e onde d’urto riciclano sempre gli stessi oggetti: zero allocazioni durante la partita.</p>
+            </li>
+            <li>
+              <h3>Bot investigatori</h3>
+              <p>Testimoni reali di uccisioni, condotti e MedScan, autopsie del Medico in chat, trappole con le porte e voti coerenti con le prove.</p>
+            </li>
+          </ul>
+
+          <div class="compare-block">
+            <h3 class="compare-block__title">Prima e dopo</h3>
+            <div class="compare-tabs" role="tablist" aria-label="Scegli il confronto">
+              <button type="button" role="tab" aria-controls="compare-panel" aria-selected="true" data-before="./img/before/v12-map-helios.webp" data-after="./img/before/v13-map-helios.webp" data-w="1600" data-h="1083" data-label="Pianta di Helios-IX, nella stessa scala">Mappa Helios</button>
+              <button type="button" role="tab" aria-controls="compare-panel" aria-selected="false" data-before="./img/before/v12-05-lobby.webp" data-after="./img/shots/ui-lobby.webp" data-w="1600" data-h="900" data-label="Lobby di missione">Lobby</button>
+              <button type="button" role="tab" aria-controls="compare-panel" aria-selected="false" data-before="./img/before/v12-03-armeria.webp" data-after="./img/shots/ui-armeria.webp" data-w="1600" data-h="900" data-label="Armeria">Armeria</button>
+              <button type="button" role="tab" aria-controls="compare-panel" aria-selected="false" data-before="./img/before/v12-riunione.webp" data-after="./img/shots/s87-riunione.webp" data-w="1600" data-h="900" data-label="Riunione d’emergenza">Riunione</button>
+            </div>
+            <figure class="compare" id="compare-panel" role="tabpanel" aria-label="Confronto tra versione 1.2 e 1.3" style="--pos: 50%">
+              <div class="compare__stage" style="aspect-ratio: 1600 / 1083">
+                <img class="compare__before" src="./img/before/v12-map-helios.webp" width="1600" height="1083" loading="lazy" decoding="async" alt="Versione 1.2: pianta di Helios-IX da 72×50 tile, nella stessa scala della 1.3" />
+                <img class="compare__after" src="./img/before/v13-map-helios.webp" width="1600" height="1083" loading="lazy" decoding="async" alt="Versione 1.3: pianta di Helios-IX da 112×76 tile" />
+                <span class="compare__badge compare__badge--before" aria-hidden="true">v1.2</span>
+                <span class="compare__badge compare__badge--after" aria-hidden="true">v1.3</span>
+                <span class="compare__handle" aria-hidden="true"></span>
+                <input class="compare__range" type="range" min="0" max="100" value="50" aria-label="Sposta il cursore per confrontare la versione 1.2 con la 1.3" />
+              </div>
+              <figcaption>Trascina il cursore (o usa le frecce) per confrontare la v1.2 con la v1.3. Le due piante di Helios-IX sono nella stessa scala: il riquadro mostra l’ingombro della vecchia stazione.</figcaption>
+            </figure>
+          </div>
+
+          <div class="timeline">
+            <h3 class="timeline__title">Diario delle versioni</h3>
+            <ol class="timeline__list">
+              <li>
+                <details open>
+                  <summary><span class="ver">v1.3.0</span> Mappe Giganti, Profondità 2.5D &amp; Bot Investigatori</summary>
+                  <ul>
+                    <li>Tutte e 4 le mappe rifatte in grande (112×76): stanze spaziose, corridoi ad anello e porte che non intrappolano più nessuno</li>
+                    <li>Effetto 3D potenziato: muri a doppia altezza con cornici, ombre profonde, fasci di luce dal soffitto e arredi estrusi</li>
+                    <li>Porte blindate 3D con pannelli scorrevoli e spie di stato</li>
+                    <li>Meno lag: un unico atlante di sprite, nebbia della visione morbida e particelle a zero allocazioni</li>
+                    <li>Bot più intelligenti: navigazione fluida a 8 direzioni, testimoni reali di uccisioni, condotti e MedScan, autopsie del Medico in chat</li>
+                    <li>Ospiti dell’Eclissi più astuti (trappole con le porte, niente abilità davanti ai testimoni) e voti basati sulle prove</li>
+                    <li>Interfaccia ridisegnata: Menu, Armeria, Lobby con miniature delle mappe, Riunione e HUD con icone vettoriali e pulsanti radiali</li>
+                    <li>Chat vocale di prossimità sistemata: ora tutti si sentono con tutti; si attiva da Opzioni → Chat Vocale di Prossimità</li>
+                    <li>Multiplayer aggiornato al protocollo v3: aggiorna gioco e APK per giocare insieme</li>
+                  </ul>
+                </details>
+              </li>
+              <li>
+                <details>
+                  <summary><span class="ver">v1.2.0</span> Edizione Definitiva + App Android APK</summary>
+                  <ul>
+                    <li>App Android (.APK) ottimizzata scaricabile direttamente dal sito mobile con cross-play P2P!</li>
+                    <li>Nuova 4ª mappa: Complesso Security-87 (palco, arcade, doppie porte sicurezza e CCTV)</li>
+                    <li>Collab &amp; Cosplay Pack in Armeria: Spring-Mech, Ghost-Mask, Fredbear-Unit, Freddy-Unit, Guardia Viola</li>
+                    <li>Nuovo Ruolo Eclissi: Entità dietro il Massacro (Overdrive 18s con velocità +32% e Ascia Plasma)</li>
+                    <li>Armeria a 7 livelli: 18 tute, 7 pattern corazza, 8 visori, 16 caschi, 7 collo, 7 mano, 6 zaini + Preset 1-Click</li>
+                    <li>Motore musicale rifatto con melodie a 16 battute, batteria synth e temi stagionali (Halloween / Inverno)</li>
+                    <li>Chat vocale di prossimità WebRTC (opt-in microfono), Menu Pausa e Opzioni prestazioni/touch</li>
+                  </ul>
+                </details>
+              </li>
+              <li>
+                <details>
+                  <summary><span class="ver">v1.1.0</span> Full HD 1080p, Auto-Rotazione &amp; Emote</summary>
+                  <ul>
+                    <li>Risoluzione Full HD 1080p adattiva con rotazione automatica in orizzontale su mobile</li>
+                    <li>4 emote sincronizzate ([1]–[4]), animazione morte a 6 frame e mappe con macchinari vivi</li>
+                    <li>Cutscene multi-fase per kill, riunione ed espulsione dall’airlock</li>
+                  </ul>
+                </details>
+              </li>
+              <li>
+                <details>
+                  <summary><span class="ver">v1.0.0</span> Lancio ECLIPSE PROTOCOL</summary>
+                  <ul>
+                    <li>Riscrittura completa in Pixel Art HD 2.5D con illuminazione dinamica raycast</li>
+                    <li>3 mappe sci-fi/horror iniziali: Helios-IX, Villa Erebus e Abyss-04</li>
+                    <li>Multiplayer P2P PeerJS con link d’invito diretto (?room=CODICE) + Bot tattici</li>
+                  </ul>
+                </details>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== FINAL CTA ============================== -->
+      <section class="finale" aria-labelledby="finale-title">
+        <div class="wrap finale__in">
+          <div class="finale__sprites" aria-hidden="true">
+            <img class="px" src="./img/sprites/cobalt.png" width="48" height="64" alt="" loading="lazy" />
+            <img class="px finale__boss" src="./img/sprites/obsidian-parasite-0.png" width="64" height="68" alt="" loading="lazy" />
+            <img class="px" src="./img/sprites/preset-purple.png" width="48" height="64" alt="" loading="lazy" />
+          </div>
+          <h2 id="finale-title">La stazione ti aspetta, operativo.</h2>
+          <p>Nessuna installazione, nessun account: apri il gioco e avvia il protocollo.</p>
+          <div class="hero__cta hero__cta--center">
+            <a class="btn btn--primary btn--xl" href="../">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>
+              <span>GIOCA ORA<small>eclipse-protocol-game.github.io</small></span>
+            </a>
+            <a class="btn btn--apk btn--xl" href="../downloads/eclipse-protocol.apk" download="eclipse-protocol.apk">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0-4.5-4.5M12 14l4.5-4.5M4 17v3h16v-3" /></svg>
+              <span>Scarica APK Android<small>App nativa con cross-play</small></span>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer__in">
+        <p class="footer__brand">ECLIPSE <b>PROTOCOL</b> <span>v1.3.0</span></p>
+        <p class="footer__credits">Creatore: <b>Only_G4bb0</b></p>
+        <nav class="footer__nav" aria-label="Collegamenti">
+          <a href="../">Gioca nel browser</a>
+          <a href="../downloads/eclipse-protocol.apk" download="eclipse-protocol.apk">APK Android</a>
+          <a href="#top">Torna su</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
